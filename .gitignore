@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local reference books & extracts (never commit copyrighted PDFs/EPUBs)
+Libros/
+
+# Environment & local overrides
+*.local
+.env
+.env.*
+
+# Editor & OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# Test outputs
+coverage/
+playwright-report/
+test-results/
