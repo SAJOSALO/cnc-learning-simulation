@@ -4,11 +4,11 @@ import type { WorkerRequest, WorkerResponse } from './protocol';
 
 let controller: LatheSimulationController | null = null;
 
-function postState(type: 'STATE', requestId: number, moved: boolean): void {
+function postState(type: 'STATE', requestId: number, moved: boolean, continuous = false): void {
   if (!controller) return;
   const workpiece = controller.getRenderPayload(true);
   const analytics = controller.getAnalytics();
-  const msg: WorkerResponse = { type, requestId, analytics, workpiece, moved };
+  const msg: WorkerResponse = { type, requestId, analytics, workpiece, moved, continuous };
   self.postMessage(msg, [
     workpiece.rExt.buffer,
     workpiece.rInt.buffer,
@@ -56,31 +56,37 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       case 'STEP_FORWARD': {
         if (!controller) return;
         const moved = controller.stepForward();
-        postState('STATE', req.requestId, moved);
+        postState('STATE', req.requestId, moved, false);
         break;
       }
       case 'STEP_BACKWARD': {
         if (!controller) return;
         const moved = controller.stepBackward();
-        postState('STATE', req.requestId, moved);
+        postState('STATE', req.requestId, moved, false);
         break;
       }
       case 'SEEK_SEGMENT': {
         if (!controller) return;
         controller.seekToSegment(req.segmentIndex);
-        postState('STATE', req.requestId, true);
+        postState('STATE', req.requestId, true, false);
         break;
       }
       case 'SEEK_TIME': {
         if (!controller) return;
         controller.seekToTime(req.timeSec);
-        postState('STATE', req.requestId, true);
+        postState('STATE', req.requestId, true, false);
+        break;
+      }
+      case 'ADVANCE_TIME': {
+        if (!controller) return;
+        const moved = controller.advanceToTime(req.timeSec);
+        postState('STATE', req.requestId, moved, true);
         break;
       }
       case 'RESET': {
         if (!controller) return;
         controller.reset();
-        postState('STATE', req.requestId, true);
+        postState('STATE', req.requestId, true, false);
         break;
       }
     }

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { useStrings } from '@/i18n';
 import type { QuickCameraView } from './ViewportController';
 
 interface ViewCubeProps {
@@ -8,6 +9,8 @@ interface ViewCubeProps {
 }
 
 export function ViewCube({ quaternion, onSelectView }: ViewCubeProps) {
+  const s = useStrings();
+
   const cssTransform = useMemo(() => {
     const q = new THREE.Quaternion(quaternion[0], quaternion[1], quaternion[2], quaternion[3]).invert();
     const m = new THREE.Matrix4().makeRotationFromQuaternion(q);
@@ -23,29 +26,29 @@ export function ViewCube({ quaternion, onSelectView }: ViewCubeProps) {
     <div
       className="pointer-events-auto relative h-14 w-14"
       style={{ perspective: '240px' }}
-      aria-label="Cubo de orientación de vistas"
+      aria-label={s.viewport.viewCubeLabel}
     >
       <div
         className="relative h-full w-full"
         style={{ transformStyle: 'preserve-3d', transform: `scale(0.84) ${cssTransform}` }}
       >
         <button type="button" onClick={() => onSelectView('cut')} className={faceClass} style={{ transform: 'translateZ(28px)' }}>
-          FRENTE
+          {s.viewport.faceFront}
         </button>
         <button type="button" onClick={() => onSelectView('general')} className={faceClass} style={{ transform: 'rotateY(180deg) translateZ(28px)' }}>
-          POST.
+          {s.viewport.faceBack}
         </button>
         <button type="button" onClick={() => onSelectView('front')} className={faceClass} style={{ transform: 'rotateY(90deg) translateZ(28px)' }}>
-          +Z
+          {s.viewport.faceRight}
         </button>
         <button type="button" onClick={() => onSelectView('general')} className={faceClass} style={{ transform: 'rotateY(-90deg) translateZ(28px)' }}>
-          -Z
+          {s.viewport.faceLeft}
         </button>
         <button type="button" onClick={() => onSelectView('top')} className={faceClass} style={{ transform: 'rotateX(90deg) translateZ(28px)' }}>
-          SUP.
+          {s.viewport.faceTop}
         </button>
         <button type="button" onClick={() => onSelectView('general')} className={faceClass} style={{ transform: 'rotateX(-90deg) translateZ(28px)' }}>
-          INF.
+          {s.viewport.faceBottom}
         </button>
       </div>
     </div>

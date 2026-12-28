@@ -21,6 +21,7 @@ export type WorkerRequest =
   | { readonly type: 'STEP_BACKWARD'; readonly requestId: number }
   | { readonly type: 'SEEK_SEGMENT'; readonly requestId: number; readonly segmentIndex: number }
   | { readonly type: 'SEEK_TIME'; readonly requestId: number; readonly timeSec: number }
+  | { readonly type: 'ADVANCE_TIME'; readonly requestId: number; readonly timeSec: number }
   | { readonly type: 'RESET'; readonly requestId: number };
 
 export interface CompiledPlanSummary {
@@ -51,6 +52,7 @@ export type WorkerResponse =
       readonly analytics: ManufacturingAnalytics;
       readonly workpiece: LatheProfilePayload;
       readonly moved: boolean;
+      readonly continuous?: boolean;
     }
   | {
       readonly type: 'ERROR';

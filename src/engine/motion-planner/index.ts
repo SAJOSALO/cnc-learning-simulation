@@ -30,6 +30,7 @@ export interface MotionSegment {
   readonly coolantOn: boolean;
   readonly noseComp: ToolNoseCompMode;
   readonly threadLeadMm?: number;
+  readonly maxRpmLimit?: number;
   /** Optional intermediate arc samples (radial X, axial Z) including start and end */
   readonly pathPoints?: readonly { readonly x: number; readonly z: number }[];
 }
@@ -174,6 +175,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           feedRateMmMin: 0,
           coolantOn,
           noseComp,
+          maxRpmLimit: maxRpm,
         };
         segments.push(seg);
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
@@ -206,6 +208,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           feedRateMmMin: 0,
           coolantOn,
           noseComp,
+          maxRpmLimit: maxRpm,
         });
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
         curTime += dur;
@@ -244,6 +247,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           feedRateMmMin: rapidSpeedMmMin,
           coolantOn,
           noseComp,
+          maxRpmLimit: maxRpm,
         });
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
         curX = endX;
@@ -288,6 +292,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           feedRateMmMin: vf,
           coolantOn,
           noseComp,
+          maxRpmLimit: maxRpm,
         });
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
         curX = endX;
@@ -383,6 +388,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           feedRateMmMin: vf,
           coolantOn,
           noseComp,
+          maxRpmLimit: maxRpm,
           pathPoints,
         });
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
@@ -426,6 +432,7 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
           coolantOn,
           noseComp,
           threadLeadMm: ins.leadMmPerRev,
+          maxRpmLimit: maxRpm,
         });
         recordOpTime(ins.operationIndex, ins.operationLabel, station, curTime, curTime + dur);
         curX = endX;

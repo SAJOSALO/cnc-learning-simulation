@@ -103,12 +103,18 @@ export interface CompatibilityResult {
 }
 
 export interface LatheToolGeometry2D {
-  /** Closed polygon in tool-local (z, x) mm relative to theoretical tip (0,0) */
+  /** Closed polygon in tool-local (z, x) mm relative to theoretical tip (0,0), including rounded RE arc */
   readonly cuttingZone: readonly Vec2[];
-  /** Closed polygon(s) in tool-local (z, x) mm representing shank/non-cutting heel */
+  /** Closed polygon(s) in tool-local (z, x) mm representing pocketed shank/non-cutting heel */
   readonly nonCuttingBody: readonly Vec2[];
   /** Corner radius center offset from theoretical tip (0,0) in (z, x) mm */
   readonly noseRadiusCenter: Vec2;
+  /** Center of clamping hole / Torx screw in tool-local (z, x) mm */
+  readonly holeCenter: Vec2;
   /** Nose radius RE in mm */
   readonly RE: number;
+  /** Effective insert edge length LE in mm */
+  readonly LE: number;
+  /** True when the tool is an internal boring bar */
+  readonly isInternal: boolean;
 }

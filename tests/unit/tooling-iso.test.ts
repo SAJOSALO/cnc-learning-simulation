@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildLatheToolGeometry2D,
   parseIso1832,
   parseIso5608,
   validateInsertHolderCompatibility,
@@ -93,5 +94,19 @@ describe('Decodificadores ISO 1832 / ISO 5608 y validación de compatibilidad', 
     expect(sizeMismatch.compatible).toBe(false);
     expect(sizeMismatch.issues.some((i) => i.kind === 'size')).toBe(true);
     expect(sizeMismatch.issues[0].message.length).toBeGreaterThan(20);
+  });
+
+  it('genera arco circular RE real y vástago con cajera sin atravesar el inserto', () => {
+    const geom = buildLatheToolGeometry2D(
+      parseIso1832('CNMG 120408'),
+      parseIso5608('PCLNR 2525M 12'),
+    );
+    expect(geom.cuttingZone.length).toBeGreaterThan(10);
+    expect(geom.nonCuttingBody.length).toBe(6);
+    expect(geom.holeCenter.y).toBeGreaterThan(0);
+    expect(geom.isInternal).toBe(false);
+    // Theoretical sharp tip (0,0) must lie outside rounded nose radius RE
+    const closestDist = Math.min(...geom.cuttingZone.map((pt) => Math.hypot(pt.x, pt.y)));
+    expect(closestDist).toBeGreaterThan(0.1);
   });
 });

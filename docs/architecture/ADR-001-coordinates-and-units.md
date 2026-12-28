@@ -22,7 +22,14 @@ Los simuladores CNC fallan con frecuencia al mezclar milímetros/pulgadas, modo 
    - Torno `rear`: $(x, y, z)_{\text{iso}} \mapsto (z, x, y)_{\text{three}}$
    - Torno `front`: $(x, y, z)_{\text{iso}} \mapsto (z, -x, -y)_{\text{three}}$ (rotación 180° respecto al husillo $+Z_{\text{iso}}$)
    - Fresado: $(x, y, z)_{\text{iso}} \mapsto (x, z, -y)_{\text{three}}$
+6. **Composición de inclinación de bancada en visor 3D** ($R_x(\theta)$, $\det = +1$):
+   - El núcleo `isoToThreeMatrix` y sus pruebas se mantienen canónicos e intactos.
+   - Sobre el espacio de salida del torno, el visor aplica una rotación pura derecha $R_x(\theta)$ alrededor del eje del husillo (`X_three = Z_iso`) compartida por la torreta BMT, las trayectorias, marcadores de colisión, virutas, refrigerante y tríada WCS:
+     - Modo `rear` (bancada inclinada **35°** trasera): $\theta_{\text{rear}} = -55^\circ$ (`+X_iso` apunta a `(0, +0.5736, -0.8192)` — lateral trasero elevado 35°; `+Y_iso` queda visible hacia arriba/operador).
+     - Modo `front` (bancada plana frontal): $\theta_{\text{front}} = -90^\circ$ (`+X_iso` apunta horizontalmente a `(0, 0, +1)`).
 
 ## Consecuencias
 - Cero refactorización al pasar de Torno 2X → Fresadora 3X → Fresadora 5X A/C.
 - Los arcos `G2/G3` en el plano `G18` conservan rigor geométrico tanto para torreta trasera como delantera.
+- Las herramientas se aproximan desde el costado/bancada inclinada real de un torno CNC sin interferir con el eje del husillo ni violar $\det(M) = +1$.
+

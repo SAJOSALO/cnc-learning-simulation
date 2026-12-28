@@ -4,9 +4,15 @@ import type { MaterialISO } from '@/data/schemas/material.schema';
 import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
 import type { TurretSlot } from '@/data/schemas/tooling.schema';
 import type { CollisionEvent } from '@/engine/collision-detection/latheCollision';
+import type { TailstockMode } from '@/engine/kinematics/latheRigDimensions';
 import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
 import type { MotionSegment } from '@/engine/motion-planner';
-import { es } from '@/i18n';
+import { useStrings } from '@/i18n';
+import { FloatingDroPill } from './FloatingDroPill';
+import {
+  FloatingViewportControls,
+  type ViewportVisibilityFlags,
+} from './FloatingViewportControls';
 import type { RenderQualityPreset } from './scene-look/studioEnvironment';
 import { ViewCube } from './ViewCube';
 import {
@@ -14,6 +20,7 @@ import {
   type QuickCameraView,
   type ViewportHudState,
   type ViewportInteractionTool,
+  type ViewportToolMotionState,
 } from './ViewportController';
 
 export interface ViewportCanvasProps {
@@ -24,30 +31,31 @@ export interface ViewportCanvasProps {
   payload: LatheProfilePayload | null;
   segments: readonly MotionSegment[];
   collisions: readonly CollisionEvent[];
-  activeToolState: {
-    xRadMm: number;
-    zMm: number;
-    station: number;
-    rpm: number;
-    spindleOn: boolean;
-    coolantOn: boolean;
-  };
+  activeToolState: ViewportToolMotionState;
+  isPlaying?: boolean;
+  interpolatedTipRef?: React.MutableRefObject<{ xRadMm: number; zMm: number } | null>;
   quality: RenderQualityPreset;
   interactionTool: ViewportInteractionTool;
   sectionEnabled: boolean;
   autoCamera: boolean;
-  visibility: {
-    stock: boolean;
-    toolpaths: boolean;
-    materialRemoval: boolean;
-    machine: boolean;
-    collisions: boolean;
-  };
+  tailstockMode: TailstockMode;
+  axisFrame: 'WCS' | 'MCS';
+  wcsOffsetZ: number;
+  activeToolTitle: string;
+  visibility: ViewportVisibilityFlags;
+  onChangeTool: (tool: ViewportInteractionTool) => void;
+  onFit: () => void;
+  onToggleSection: () => void;
+  onToggleVisibility: (key: keyof ViewportVisibilityFlags) => void;
+  onChangeTailstockMode: (mode: TailstockMode) => void;
+  onToggleAxisFrame: () => void;
+  onControllerReady?: (ctrl: ViewportController | null) => void;
   activeViewSignal?: { view: QuickCameraView; nonce: number } | null;
   fitSignal?: number;
 }
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
+  const s = useStrings();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controllerRef = useRef<ViewportController | null>(null);
@@ -57,6 +65,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     tipScreenY: 0,
     tipVisible: false,
     mmPerPx: 0.4,
+    tipXRadMm: props.activeToolState.xRadMm,
+    tipZMm: props.activeToolState.zMm,
   });
 
   useEffect(() => {
@@ -73,15 +83,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       onHudUpdate: (next) => setHud(next),
     });
     controllerRef.current = ctrl;
+    props.onControllerReady?.(ctrl);
     ctrl.updateConfig(props.machine, props.stock, props.material, props.turretSlots);
     if (props.payload) ctrl.setWorkpiecePayload(props.payload);
     ctrl.setToolpaths(props.segments);
     ctrl.setCollisions(props.collisions);
     ctrl.setVisibility(props.visibility);
     ctrl.setSectionEnabled(props.sectionEnabled);
+    ctrl.setTailstockMode(props.tailstockMode);
     ctrl.setAutoCamera(props.autoCamera);
 
     return () => {
+      props.onControllerReady?.(null);
       ctrl.dispose();
       controllerRef.current = null;
     };
@@ -94,8 +107,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [props.machine, props.stock, props.material, props.turretSlots]);
 
   useEffect(() => {
+    if (props.isPlaying) return;
     if (props.payload) controllerRef.current?.setWorkpiecePayload(props.payload);
-  }, [props.payload]);
+  }, [props.payload, props.isPlaying]);
 
   useEffect(() => {
     controllerRef.current?.setToolpaths(props.segments);
@@ -106,9 +120,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [props.collisions]);
 
   useEffect(() => {
-    const s = props.activeToolState;
-    controllerRef.current?.setToolState(s.xRadMm, s.zMm, s.station, s.rpm, s.spindleOn, s.coolantOn);
-  }, [props.activeToolState]);
+    if (props.isPlaying) return;
+    controllerRef.current?.setToolState(props.activeToolState);
+  }, [props.activeToolState, props.isPlaying]);
 
   useEffect(() => {
     controllerRef.current?.setQuality(props.quality);
@@ -121,6 +135,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   useEffect(() => {
     controllerRef.current?.setSectionEnabled(props.sectionEnabled);
   }, [props.sectionEnabled]);
+
+  useEffect(() => {
+    controllerRef.current?.setTailstockMode(props.tailstockMode);
+  }, [props.tailstockMode]);
 
   useEffect(() => {
     controllerRef.current?.setAutoCamera(props.autoCamera);
@@ -140,29 +158,45 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (props.fitSignal) controllerRef.current?.fitView();
   }, [props.fitSignal]);
 
-  // Metric scale bar rounded nicely (10, 20, 25, 50, 100 mm)
   const rawMm = hud.mmPerPx * 72;
   const scaleMm = rawMm < 15 ? 10 : rawMm < 28 ? 20 : rawMm < 40 ? 25 : rawMm < 80 ? 50 : 100;
   const scaleBarPx = Math.max(36, Math.min(110, scaleMm / Math.max(hud.mmPerPx, 0.01)));
 
+  const liveTipX = props.isPlaying ? hud.tipXRadMm : props.activeToolState.xRadMm;
+  const liveTipZ = props.isPlaying ? hud.tipZMm : props.activeToolState.zMm;
   const xLabel =
     props.machine.xProgrammingMode === 'diameter'
-      ? `Ø${(props.activeToolState.xRadMm * 2).toFixed(2)}`
-      : `X${props.activeToolState.xRadMm.toFixed(2)}`;
+      ? `Ø${(liveTipX * 2).toFixed(2)}`
+      : `X${liveTipX.toFixed(2)}`;
 
   return (
     <div ref={containerRef} className="relative h-full w-full min-h-0 min-w-0 overflow-hidden bg-[#f4f6f9]">
       <canvas ref={canvasRef} className="h-full w-full outline-none" />
 
-      {/* Top-left minimal viewport context note (NO fake telemetry, NO Tool camera PiP) */}
-      <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-0.5 rounded-lg border border-[#e2e8f0]/90 bg-white/85 px-2.5 py-1.5 backdrop-blur-xs">
-        <div className="text-[11px] font-semibold text-[#0f172a]">
-          {props.machine.turretSide === 'front' ? es.leftPanel.frontTurret : es.leftPanel.rearTurret}
-          {' · '}
-          {props.machine.xProgrammingMode === 'diameter' ? es.leftPanel.diameterMode : es.leftPanel.radiusMode}
-        </div>
-        <div className="text-[11px] text-[#64748b] tabular-nums">
-          ISO {props.material.isoGroup} · T{String(props.activeToolState.station).padStart(2, '0')} · {props.material.name}
+      {/* Top-left floating camera/layers bar + compact context note */}
+      <div className="pointer-events-none absolute top-3 left-3 flex flex-col items-start gap-2">
+        <FloatingViewportControls
+          interactionTool={props.interactionTool}
+          sectionEnabled={props.sectionEnabled}
+          visibility={props.visibility}
+          tailstockMode={props.tailstockMode}
+          onChangeTool={props.onChangeTool}
+          onFit={props.onFit}
+          onToggleSection={props.onToggleSection}
+          onToggleVisibility={props.onToggleVisibility}
+          onChangeTailstockMode={props.onChangeTailstockMode}
+        />
+
+        <div className="rounded-lg border border-[#e2e8f0]/85 bg-white/80 px-2.5 py-1 text-[11px] backdrop-blur-xs">
+          <span className="font-semibold text-[#0f172a]">
+            {props.machine.turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort}
+            {' · '}
+            {props.machine.xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+          </span>
+          <span className="mx-1.5 text-[#cbd5e1]">|</span>
+          <span className="text-[#475569] tabular-nums">
+            ISO {props.material.isoGroup} · {props.material.name}
+          </span>
         </div>
       </div>
 
@@ -174,24 +208,40 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         />
       </div>
 
-      {/* Floating discrete WCS coordinate tag at active tool tip */}
+      {/* Discrete WCS coordinate tag at active tool tip */}
       {hud.tipVisible && (
         <div
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-8 rounded-md border border-[#cbd5e1] bg-white/90 px-2 py-0.5 text-[11px] font-medium text-[#0f172a] shadow-xs tabular-nums"
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-8 rounded-md border border-[#cbd5e1] bg-white/90 px-2 py-0.5 text-[10px] font-medium text-[#0f172a] shadow-xs tabular-nums"
           style={{ left: `${hud.tipScreenX}px`, top: `${hud.tipScreenY}px` }}
         >
-          {xLabel} Z{props.activeToolState.zMm.toFixed(2)}
+          {xLabel} Z{liveTipZ.toFixed(2)}
         </div>
       )}
 
-      {/* Bottom-left metric scale bar */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-0.5 rounded-md border border-[#e2e8f0]/80 bg-white/80 px-2 py-1 text-[10px] font-medium text-[#475569] tabular-nums backdrop-blur-xs">
-        <span>{scaleMm} mm</span>
-        <div className="h-[2px] bg-[#334155]" style={{ width: `${scaleBarPx}px` }} />
+      {/* Bottom-left floating DRO pill + subtle metric scale bar */}
+      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+        <FloatingDroPill
+          axisFrame={props.axisFrame}
+          xProgrammingMode={props.machine.xProgrammingMode ?? 'diameter'}
+          wcsOffsetZ={props.wcsOffsetZ}
+          activeToolTitle={props.activeToolTitle}
+          onToggleAxisFrame={props.onToggleAxisFrame}
+        />
+        <div
+          className="flex items-center gap-2 rounded-md border border-[#e2e8f0]/80 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-[#475569] tabular-nums backdrop-blur-xs"
+          aria-label={s.viewport.scaleBarLabel}
+        >
+          <span>{scaleMm} mm</span>
+          <div className="h-[2px] bg-[#334155]" style={{ width: `${scaleBarPx}px` }} />
+        </div>
       </div>
 
-      {/* Bottom-center quick views */}
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-[#e2e8f0] bg-white/90 p-0.5 shadow-xs backdrop-blur-xs">
+      {/* Bottom-right quick views (avoids overlapping bottom-left DRO pill at narrow widths) */}
+      <div
+        className="absolute right-3 bottom-3 hidden items-center gap-0.5 rounded-lg border border-[#e2e8f0] bg-white/90 p-0.5 shadow-xs backdrop-blur-xs sm:flex"
+        role="group"
+        aria-label={s.viewport.quickViewsAriaLabel}
+      >
         {(['general', 'cut', 'front', 'top'] as QuickCameraView[]).map((v) => (
           <button
             key={v}
@@ -199,7 +249,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             onClick={() => controllerRef.current?.setQuickView(v)}
             className="rounded-md px-2.5 py-1 text-[11px] font-medium text-[#475569] transition-colors hover:bg-[#eff6ff] hover:text-[#1d4ed8] cursor-pointer"
           >
-            {es.views[v]}
+            {s.views[v]}
           </button>
         ))}
       </div>

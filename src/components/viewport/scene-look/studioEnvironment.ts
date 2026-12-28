@@ -8,12 +8,13 @@ export interface QualityConfig {
   readonly shadows: boolean;
   readonly shadowMapSize: number;
   readonly radialSegments: number;
+  readonly maxChips: number;
 }
 
 export const QUALITY_CONFIGS: Record<RenderQualityPreset, QualityConfig> = {
-  performance: { maxDpr: 1, shadows: false, shadowMapSize: 512, radialSegments: 48 },
-  balanced: { maxDpr: 1.5, shadows: true, shadowMapSize: 1024, radialSegments: 72 },
-  studio: { maxDpr: 2, shadows: true, shadowMapSize: 2048, radialSegments: 96 },
+  performance: { maxDpr: 1, shadows: false, shadowMapSize: 512, radialSegments: 48, maxChips: 120 },
+  balanced: { maxDpr: 1.5, shadows: true, shadowMapSize: 1024, radialSegments: 72, maxChips: 280 },
+  studio: { maxDpr: 2, shadows: true, shadowMapSize: 2048, radialSegments: 96, maxChips: 450 },
 };
 
 export interface StudioEnvironmentHandle {
@@ -32,45 +33,45 @@ export function setupStudioEnvironment(
   preset: RenderQualityPreset = 'balanced',
 ): StudioEnvironmentHandle {
   scene.background = new THREE.Color('#f4f6f9');
-  scene.fog = new THREE.Fog('#f4f6f9', 550, 1400);
+  scene.fog = new THREE.Fog('#f4f6f9', 1200, 3200);
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.localClippingEnabled = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const roomEnv = new RoomEnvironment();
-  const envTarget = pmrem.fromScene(roomEnv, 0.04);
+  const envTarget = pmrem.fromScene(roomEnv, 0.035);
   scene.environment = envTarget.texture;
   roomEnv.dispose();
   pmrem.dispose();
 
-  const hemiLight = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.85);
-  hemiLight.position.set(0, 260, 0);
+  const hemiLight = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.8);
+  hemiLight.position.set(0, 480, 0);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#ffffff', 1.65);
-  keyLight.position.set(140, 220, 160);
+  const keyLight = new THREE.DirectionalLight('#fffaf0', 1.9);
+  keyLight.position.set(280, 420, 360);
   keyLight.castShadow = true;
-  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.bias = -0.00035;
   keyLight.shadow.normalBias = 0.04;
-  keyLight.shadow.camera.near = 20;
-  keyLight.shadow.camera.far = 700;
-  const d = 220;
+  keyLight.shadow.camera.near = 60;
+  keyLight.shadow.camera.far = 1600;
+  const d = 560;
   keyLight.shadow.camera.left = -d;
   keyLight.shadow.camera.right = d;
   keyLight.shadow.camera.top = d;
   keyLight.shadow.camera.bottom = -d;
   scene.add(keyLight);
 
-  const fillLight = new THREE.DirectionalLight('#dbeafe', 0.7);
-  fillLight.position.set(-180, 90, 140);
+  const fillLight = new THREE.DirectionalLight('#dbeafe', 0.85);
+  fillLight.position.set(-340, 180, 320);
   scene.add(fillLight);
 
-  const rimLight = new THREE.DirectionalLight('#f8fafc', 0.6);
-  rimLight.position.set(-90, 140, -190);
+  const rimLight = new THREE.DirectionalLight('#f8fafc', 1.0);
+  rimLight.position.set(-140, 220, -340);
   scene.add(rimLight);
 
   const applyQuality = (r: THREE.WebGLRenderer, q: RenderQualityPreset): void => {

@@ -54,6 +54,16 @@ export interface ManufacturingAnalytics {
   readonly toolChanges: number;
   readonly collisionCount: number;
   readonly collisions: readonly CollisionEvent[];
+  readonly segmentStartXRadMm: number;
+  readonly segmentStartZMm: number;
+  readonly segmentDurationSec: number;
+  readonly segmentKind: 'idle' | 'rapid' | 'linear' | 'arc' | 'thread' | 'dwell' | 'tool-change' | 'home';
+  readonly isCutting: boolean;
+  readonly isThreading: boolean;
+  readonly threadPitchMm: number;
+  readonly activeIsoGroup: 'P' | 'M' | 'K' | 'N' | 'S' | 'H';
+  readonly activeToolRole: string;
+  readonly pathPoints?: readonly { readonly x: number; readonly z: number }[];
 }
 
 interface SimulationCheckpoint {
@@ -64,6 +74,7 @@ interface SimulationCheckpoint {
   readonly toolChanges: number;
   readonly lastStation: number;
   readonly collisions: readonly CollisionEvent[];
+  readonly lastThreadPitchMm: number;
 }
 
 export interface SimulationSessionConfig {
@@ -77,9 +88,92 @@ export interface SimulationSessionConfig {
 }
 
 /**
+ * Computes cumulative arc-length distances along a 2D (X, Z) polyline.
+ */
+function buildCumulativeLengths(points: readonly { readonly x: number; readonly z: number }[]): number[] {
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+    cum.push(total);
+  }
+  return cum;
+}
+
+/**
+ * Samples an exact interpolated (x, z) point at normalized arc-length fraction t ∈ [0, 1].
+ */
+function samplePolylineAt(
+  points: readonly { readonly x: number; readonly z: number }[],
+  t: number,
+): { x: number; z: number } {
+  if (points.length === 0) return { x: 0, z: 0 };
+  if (points.length === 1 || t <= 0) return { x: points[0].x, z: points[0].z };
+  const last = points[points.length - 1];
+  if (t >= 1) return { x: last.x, z: last.z };
+
+  const cum = buildCumulativeLengths(points);
+  const total = cum[cum.length - 1];
+  if (total <= 1e-9) return { x: last.x, z: last.z };
+
+  const targetDist = t * total;
+  for (let i = 1; i < points.length; i++) {
+    if (cum[i] >= targetDist - 1e-12) {
+      const span = cum[i] - cum[i - 1];
+      const localT = span > 1e-12 ? Math.max(0, Math.min(1, (targetDist - cum[i - 1]) / span)) : 0;
+      return {
+        x: points[i - 1].x + (points[i].x - points[i - 1].x) * localT,
+        z: points[i - 1].z + (points[i].z - points[i - 1].z) * localT,
+      };
+    }
+  }
+  return { x: last.x, z: last.z };
+}
+
+/**
+ * Slices a polyline between normalized arc-length fractions [t0, t1] ⊆ [0, 1].
+ * Preserves exact intermediate vertices for G2/G3 arcs and facing direction for G1 lines.
+ */
+function slicePolyline(
+  points: readonly { readonly x: number; readonly z: number }[],
+  t0: number,
+  t1: number,
+): { x: number; z: number }[] {
+  if (points.length < 2) return points.map((p) => ({ x: p.x, z: p.z }));
+  const c0 = Math.max(0, Math.min(1, t0));
+  const c1 = Math.max(c0, Math.min(1, t1));
+  if (c0 <= 1e-9 && c1 >= 1 - 1e-9) {
+    return points.map((p) => ({ x: p.x, z: p.z }));
+  }
+
+  const cum = buildCumulativeLengths(points);
+  const total = cum[cum.length - 1];
+  if (total <= 1e-9) {
+    return [
+      { x: points[0].x, z: points[0].z },
+      { x: points[points.length - 1].x, z: points[points.length - 1].z },
+    ];
+  }
+
+  const d0 = c0 * total;
+  const d1 = c1 * total;
+  const startPt = samplePolylineAt(points, c0);
+  const endPt = samplePolylineAt(points, c1);
+  const result: { x: number; z: number }[] = [startPt];
+
+  for (let i = 1; i < points.length - 1; i++) {
+    if (cum[i] > d0 + 1e-9 && cum[i] < d1 - 1e-9) {
+      result.push({ x: points[i].x, z: points[i].z });
+    }
+  }
+  result.push(endPt);
+  return result;
+}
+
+/**
  * Deterministic CNC Lathe Simulation Controller using event sourcing + periodic checkpoints.
- * `stepBackward()` restores the nearest preceding checkpoint and deterministically replays
- * forward to `index - 1`, guaranteeing 100% bit-exact reversibility.
+ * Supports both bit-exact discrete stepping (`stepForward`/`stepBackward`) and continuous
+ * fractional-time progressive material removal (`advanceToTime`/`seekToTime`).
  */
 export class LatheSimulationController {
   readonly config: SimulationSessionConfig;
@@ -94,6 +188,9 @@ export class LatheSimulationController {
   private readonly toolNoseMap = new Map<number, { re: number; quadrant: ImaginaryTipQuadrant }>();
 
   private currentSegmentIndex = -1; // -1 = initial raw stock before segment 0
+  private currentTimeSec = 0;
+  private segmentProgress = 1; // 1 = completed whole segment (or initial -1 state); <1 = mid-segment
+  private activeSegmentEntered = false;
   private cuttingTimeSec = 0;
   private rapidTimeSec = 0;
   private toolChanges = 0;
@@ -101,6 +198,7 @@ export class LatheSimulationController {
   private collisions: CollisionEvent[] = [];
   private lastInstantMrrCm3Min = 0;
   private lastDepthOfCutMm = 0;
+  private lastThreadPitchMm = 0;
 
   constructor(config: SimulationSessionConfig) {
     this.config = config;
@@ -121,6 +219,7 @@ export class LatheSimulationController {
       turretSide: config.machine.turretSide ?? 'rear',
       maxMachineRpm: config.machine.maxRpm,
       rapidSpeedMmMin: config.machine.maxRapidMmMin,
+      toolChangeSec: 0.9,
       homePositionMm: { x: Math.max(config.stock.diameter * 0.75 + 25, 45), z: config.stock.endAllowance + 40 },
       getToolNoseRadius: (st) => this.toolNoseMap.get(st) ?? { re: 0.4, quadrant: 3 },
     });
@@ -171,8 +270,18 @@ export class LatheSimulationController {
     );
   }
 
+  private getSegmentPathPoints(seg: MotionSegment): readonly { readonly x: number; readonly z: number }[] {
+    return (
+      seg.pathPoints ?? [
+        { x: seg.startX, z: seg.startZ },
+        { x: seg.endX, z: seg.endZ },
+      ]
+    );
+  }
+
   private saveCheckpoint(): void {
-    // Only keep checkpoints at ascending segment indices
+    // Checkpoints store strictly completed whole-segment states (segmentProgress === 1)
+    if (this.segmentProgress < 1 - 1e-9) return;
     if (
       this.checkpoints.length > 0 &&
       this.checkpoints[this.checkpoints.length - 1].segmentIndex >= this.currentSegmentIndex
@@ -187,17 +296,22 @@ export class LatheSimulationController {
       toolChanges: this.toolChanges,
       lastStation: this.lastStation,
       collisions: [...this.collisions],
+      lastThreadPitchMm: this.lastThreadPitchMm,
     });
   }
 
   private restoreCheckpoint(cp: SimulationCheckpoint): void {
     this.currentSegmentIndex = cp.segmentIndex;
+    this.segmentProgress = 1;
+    this.activeSegmentEntered = cp.segmentIndex >= 0;
+    this.currentTimeSec = cp.segmentIndex >= 0 ? this.plan.segments[cp.segmentIndex].endTimeSec : 0;
     this.profile.restoreSnapshot(cp.profile);
     this.cuttingTimeSec = cp.cuttingTimeSec;
     this.rapidTimeSec = cp.rapidTimeSec;
     this.toolChanges = cp.toolChanges;
     this.lastStation = cp.lastStation;
     this.collisions = [...cp.collisions];
+    this.lastThreadPitchMm = cp.lastThreadPitchMm;
     this.lastInstantMrrCm3Min = 0;
     this.lastDepthOfCutMm = 0;
   }
@@ -206,6 +320,9 @@ export class LatheSimulationController {
     this.checkpoints.length = 0;
     this.profile.reset();
     this.currentSegmentIndex = -1;
+    this.currentTimeSec = 0;
+    this.segmentProgress = 1;
+    this.activeSegmentEntered = false;
     this.cuttingTimeSec = 0;
     this.rapidTimeSec = 0;
     this.toolChanges = 0;
@@ -213,14 +330,38 @@ export class LatheSimulationController {
     this.collisions = [];
     this.lastInstantMrrCm3Min = 0;
     this.lastDepthOfCutMm = 0;
+    this.lastThreadPitchMm = 0;
     this.saveCheckpoint();
   }
 
+  /**
+   * Completes the current partial segment (if any), or executes the next whole segment deterministically.
+   */
   stepForward(): boolean {
+    if (this.currentSegmentIndex >= 0 && this.segmentProgress < 1 - 1e-9) {
+      const seg = this.plan.segments[this.currentSegmentIndex];
+      this.executeSegmentSlice(seg, this.segmentProgress, 1);
+      this.segmentProgress = 1;
+      this.currentTimeSec = seg.endTimeSec;
+      if (
+        (this.currentSegmentIndex + 1) % this.checkpointInterval === 0 ||
+        this.currentSegmentIndex === this.plan.segments.length - 1
+      ) {
+        this.saveCheckpoint();
+      }
+      return true;
+    }
+
     const nextIdx = this.currentSegmentIndex + 1;
     if (nextIdx >= this.plan.segments.length) return false;
-    this.executeSegment(this.plan.segments[nextIdx]);
     this.currentSegmentIndex = nextIdx;
+    this.segmentProgress = 0;
+    this.activeSegmentEntered = false;
+
+    const seg = this.plan.segments[nextIdx];
+    this.executeSegmentSlice(seg, 0, 1);
+    this.segmentProgress = 1;
+    this.currentTimeSec = seg.endTimeSec;
     if ((nextIdx + 1) % this.checkpointInterval === 0 || nextIdx === this.plan.segments.length - 1) {
       this.saveCheckpoint();
     }
@@ -239,10 +380,15 @@ export class LatheSimulationController {
 
   seekToSegment(targetIdx: number): void {
     const clamped = Math.max(-1, Math.min(this.plan.segments.length - 1, targetIdx));
-    if (clamped === this.currentSegmentIndex) return;
+    if (clamped === this.currentSegmentIndex && this.segmentProgress >= 1 - 1e-9) return;
+
+    if (clamped === this.currentSegmentIndex && this.segmentProgress < 1 - 1e-9) {
+      this.stepForward();
+      return;
+    }
 
     if (clamped < this.currentSegmentIndex) {
-      // Find nearest checkpoint <= clamped
+      // Find nearest completed-segment checkpoint <= clamped
       let chosen = this.checkpoints[0];
       for (const cp of this.checkpoints) {
         if (cp.segmentIndex <= clamped) {
@@ -251,7 +397,6 @@ export class LatheSimulationController {
           break;
         }
       }
-      // Trim checkpoints past chosen so future seeks stay clean
       while (
         this.checkpoints.length > 0 &&
         this.checkpoints[this.checkpoints.length - 1].segmentIndex > chosen.segmentIndex
@@ -266,61 +411,167 @@ export class LatheSimulationController {
     }
   }
 
+  /**
+   * Incrementally advances simulation time forward to `targetTimeSec`, sweeping only the exact
+   * fractional sub-segment `[t_prev -> t_curr]` inside the radial profile (O(dt)).
+   * If `targetTimeSec` is earlier than the current clock, transparently delegates to `seekToTime`.
+   */
+  advanceToTime(targetTimeSec: number): boolean {
+    const target = Math.max(0, Math.min(this.plan.totalDurationSec, targetTimeSec));
+    if (target < this.currentTimeSec - 1e-9) {
+      this.seekToTime(target);
+      return true;
+    }
+    if (this.plan.segments.length === 0) return false;
+
+    const lastIdx = this.plan.segments.length - 1;
+    if (
+      this.currentSegmentIndex === lastIdx &&
+      this.segmentProgress >= 1 - 1e-9 &&
+      target >= this.plan.totalDurationSec - 1e-9
+    ) {
+      return false;
+    }
+
+    if (this.currentSegmentIndex < 0) {
+      if (target <= 1e-9) return false;
+      this.currentSegmentIndex = 0;
+      this.segmentProgress = 0;
+      this.activeSegmentEntered = false;
+    } else if (this.segmentProgress >= 1 - 1e-9 && this.currentSegmentIndex < lastIdx) {
+      this.currentSegmentIndex += 1;
+      this.segmentProgress = 0;
+      this.activeSegmentEntered = false;
+    }
+
+    while (this.currentSegmentIndex < this.plan.segments.length) {
+      const seg = this.plan.segments[this.currentSegmentIndex];
+      if (target >= seg.endTimeSec - 1e-9) {
+        this.executeSegmentSlice(seg, this.segmentProgress, 1);
+        this.segmentProgress = 1;
+        this.currentTimeSec = seg.endTimeSec;
+        if (
+          (this.currentSegmentIndex + 1) % this.checkpointInterval === 0 ||
+          this.currentSegmentIndex === lastIdx
+        ) {
+          this.saveCheckpoint();
+        }
+        if (this.currentSegmentIndex < lastIdx && target > seg.endTimeSec + 1e-9) {
+          this.currentSegmentIndex += 1;
+          this.segmentProgress = 0;
+          this.activeSegmentEntered = false;
+        } else {
+          break;
+        }
+      } else {
+        const nextProg =
+          seg.durationSec > 1e-9
+            ? Math.max(this.segmentProgress, Math.min(1, (target - seg.startTimeSec) / seg.durationSec))
+            : 1;
+        this.executeSegmentSlice(seg, this.segmentProgress, nextProg);
+        this.segmentProgress = nextProg;
+        this.currentTimeSec = target;
+        break;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Seeks to an exact fractional simulation time, restoring checkpoints on backward scrubs
+   * and sweeping `[0 -> t]` inside the target segment so scrubbing continuously carves/restores stock.
+   */
   seekToTime(timeSec: number): void {
     const clampedT = Math.max(0, Math.min(this.plan.totalDurationSec, timeSec));
-    if (clampedT <= 0) {
+    if (clampedT <= 1e-9) {
       this.seekToSegment(-1);
       return;
     }
-    let idx = -1;
+    if (clampedT >= this.currentTimeSec - 1e-9) {
+      this.advanceToTime(clampedT);
+      return;
+    }
+
+    let idx = this.plan.segments.length - 1;
     for (let i = 0; i < this.plan.segments.length; i++) {
-      if (this.plan.segments[i].endTimeSec <= clampedT + 1e-6) {
-        idx = i;
-      } else {
+      if (clampedT <= this.plan.segments[i].endTimeSec + 1e-9) {
         idx = i;
         break;
       }
     }
-    this.seekToSegment(idx);
+
+    this.seekToSegment(idx - 1);
+    this.advanceToTime(clampedT);
   }
 
-  private executeSegment(seg: MotionSegment): void {
-    const tool = this.getActiveTool(seg.station);
+  private enterSegment(seg: MotionSegment): void {
+    if (this.activeSegmentEntered) return;
+    this.activeSegmentEntered = true;
+    this.lastInstantMrrCm3Min = 0;
+    this.lastDepthOfCutMm = 0;
 
     if (seg.kind === 'tool-change') {
       if (seg.station !== this.lastStation) {
         this.toolChanges++;
         this.lastStation = seg.station;
       }
-      this.lastInstantMrrCm3Min = 0;
       return;
     }
 
-    // Detect collisions against BEFORE-cut profile
+    // Detect collisions ONCE per segment against the pre-cut profile
+    const tool = this.getActiveTool(seg.station);
     const newCollisions = detectSegmentCollisions(seg, this.profile, tool, this.config.machine);
     if (newCollisions.length > 0) {
       this.collisions.push(...newCollisions);
     }
 
+    if (seg.kind === 'thread' && (seg.threadLeadMm ?? seg.feedMmRev) > 0.05) {
+      this.lastThreadPitchMm = seg.threadLeadMm ?? seg.feedMmRev;
+    }
+  }
+
+  private executeSegmentSlice(seg: MotionSegment, t0: number, t1: number): void {
+    this.enterSegment(seg);
+
+    const c0 = Math.max(0, Math.min(1, t0));
+    const c1 = Math.max(c0, Math.min(1, t1));
+    const isWholeSegment = c0 <= 1e-9 && c1 >= 1 - 1e-9;
+    if (c1 <= c0 + 1e-9 && !isWholeSegment) return;
+
+    const dtSeg = (c1 - c0) * seg.durationSec;
+
+    if (seg.kind === 'tool-change' || seg.kind === 'dwell') {
+      this.lastInstantMrrCm3Min = 0;
+      this.lastDepthOfCutMm = 0;
+      return;
+    }
+
     if (seg.kind === 'rapid' || seg.kind === 'home') {
-      this.rapidTimeSec += seg.durationSec;
+      this.rapidTimeSec += dtSeg;
       this.lastInstantMrrCm3Min = 0;
       this.lastDepthOfCutMm = 0;
       return;
     }
 
     if (seg.kind === 'linear' || seg.kind === 'arc' || seg.kind === 'thread') {
-      this.cuttingTimeSec += seg.durationSec;
+      this.cuttingTimeSec += dtSeg;
       if (seg.spindleDir !== 'off' && seg.rpm > 0) {
-        const pts = seg.pathPoints ?? [
-          { x: seg.startX, z: seg.startZ },
-          { x: seg.endX, z: seg.endZ },
-        ];
-        const res = this.profile.applySweep(pts, tool, seg.feedMmRev, seg.kind === 'thread', false);
+        const tool = this.getActiveTool(seg.station);
+        const pts = this.getSegmentPathPoints(seg);
+        const subPts = isWholeSegment ? pts : slicePolyline(pts, c0, c1);
+        const res = this.profile.applySweep(subPts, tool, seg.feedMmRev, seg.kind === 'thread', false);
         const removedCm3 = res.removedVolumeMm3 / 1000;
-        const durMin = seg.durationSec / 60;
-        this.lastInstantMrrCm3Min = durMin > 1e-6 ? removedCm3 / durMin : 0;
-        this.lastDepthOfCutMm = res.maxDepthOfCutMm;
+        const durMin = dtSeg / 60;
+        if (isWholeSegment) {
+          this.lastInstantMrrCm3Min = durMin > 1e-6 ? removedCm3 / durMin : 0;
+          this.lastDepthOfCutMm = res.maxDepthOfCutMm;
+        } else if (res.contactedMaterial && durMin > 1e-7) {
+          const rawMrr = removedCm3 / durMin;
+          this.lastInstantMrrCm3Min =
+            this.lastInstantMrrCm3Min > 0 ? this.lastInstantMrrCm3Min * 0.65 + rawMrr * 0.35 : rawMrr;
+          this.lastDepthOfCutMm = Math.max(this.lastDepthOfCutMm, res.maxDepthOfCutMm);
+        }
       } else {
         this.lastInstantMrrCm3Min = 0;
         this.lastDepthOfCutMm = 0;
@@ -340,21 +591,43 @@ export class LatheSimulationController {
     const activeLine = seg?.line ?? 1;
     const activeStation = seg?.station ?? 1;
     const tool = this.getActiveTool(activeStation);
-    const activeX = seg?.endX ?? this.config.stock.diameter / 2 + 12;
-    const activeZ = seg?.endZ ?? this.config.stock.endAllowance + 20;
-    const activeDiameter = Math.max(0.5, activeX * 2);
-    const vc = seg?.vcMMin ?? 0;
-    const rpm = seg?.rpm ?? 0;
+
+    let activeX = this.config.stock.diameter / 2 + 12;
+    let activeZ = this.config.stock.endAllowance + 20;
+    if (seg) {
+      if (this.segmentProgress >= 1 - 1e-9 || seg.kind === 'tool-change' || seg.kind === 'dwell') {
+        activeX = seg.endX;
+        activeZ = seg.endZ;
+      } else {
+        const pt = samplePolylineAt(this.getSegmentPathPoints(seg), this.segmentProgress);
+        activeX = pt.x;
+        activeZ = pt.z;
+      }
+    }
+
+    const startX = seg?.startX ?? activeX;
+    const startZ = seg?.startZ ?? activeZ;
+    const activeDiameter = Math.max(0.5, Math.abs(activeX) * 2);
+
+    let rpm = seg?.rpm ?? 0;
+    let vc = seg?.vcMMin ?? 0;
+    if (seg && seg.spindleDir !== 'off' && seg.spindleMode === 'css' && seg.vcMMin > 0) {
+      const ceiling = Math.min(seg.maxRpmLimit ?? this.config.machine.maxRpm, this.config.machine.maxRpm);
+      rpm = Math.min(ceiling, (1000 * seg.vcMMin) / (Math.PI * Math.max(activeDiameter, 1.0)));
+      vc = (Math.PI * activeDiameter * rpm) / 1000;
+    }
+
     const fRev = seg?.feedMmRev ?? 0;
     const vf = seg?.feedRateMmMin ?? 0;
-    const cycleTimeSec = seg?.endTimeSec ?? 0;
+    const cycleTimeSec = this.currentTimeSec;
     const avgMrr = this.cuttingTimeSec > 1e-6 ? removedCm3 / (this.cuttingTimeSec / 60) : 0;
+    const isCuttingSeg = seg?.kind === 'linear' || seg?.kind === 'arc' || seg?.kind === 'thread';
 
     let pc = 0;
     let pm = 0;
     let ra = 0;
     let rmax = 0;
-    if (seg && (seg.kind === 'linear' || seg.kind === 'arc' || seg.kind === 'thread') && this.lastDepthOfCutMm > 0) {
+    if (isCuttingSeg && this.lastDepthOfCutMm > 0) {
       pc = defaultFormulaRegistry.evaluate('turning.cutting_power', {
         ap: Math.max(0.05, this.lastDepthOfCutMm),
         f: Math.max(0.01, fRev),
@@ -412,10 +685,23 @@ export class LatheSimulationController {
       toolChanges: this.toolChanges,
       collisionCount: this.collisions.length,
       collisions: [...this.collisions],
+      segmentStartXRadMm: startX,
+      segmentStartZMm: startZ,
+      segmentDurationSec: seg?.durationSec ?? 0,
+      segmentKind: seg?.kind ?? 'idle',
+      isCutting: Boolean(isCuttingSeg && seg?.spindleDir !== 'off' && rpm > 0),
+      isThreading: seg?.kind === 'thread',
+      threadPitchMm: this.lastThreadPitchMm || (seg?.threadLeadMm ?? 0),
+      activeIsoGroup: this.config.material.isoGroup,
+      activeToolRole: tool.role,
+      pathPoints: seg?.pathPoints,
     };
   }
 
   getRenderPayload(cloneForTransfer = false): LatheProfilePayload {
-    return this.profile.toRenderPayload(cloneForTransfer);
+    const base = this.profile.toRenderPayload(cloneForTransfer);
+    return this.lastThreadPitchMm > 0
+      ? { ...base, activeThreadPitchMm: this.lastThreadPitchMm }
+      : base;
   }
 }

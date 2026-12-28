@@ -16,7 +16,7 @@ export function createInfiniteCadGrid(floorY = -92): THREE.Mesh {
       uMajorStep: { value: 50.0 },
       uMinorColor: { value: new THREE.Color('#cbd5e1') },
       uMajorColor: { value: new THREE.Color('#94a3b8') },
-      uFadeRadius: { value: 650.0 },
+      uFadeRadius: { value: 1100.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;

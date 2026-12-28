@@ -21,6 +21,8 @@ export interface LatheProfilePayload {
   readonly lastFeed: Float32Array;
   /** Current revision counter for dirty-checking in Three.js */
   readonly revision: number;
+  /** Optional nominal pitch (mm/rev) from the latest G32/G33 threading pass */
+  readonly activeThreadPitchMm?: number;
 }
 
 export interface HeightfieldChunksPayload {

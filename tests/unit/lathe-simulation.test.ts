@@ -124,4 +124,111 @@ describe('Motor de simulación de torno CNC (remoción, colisiones y reversibili
     // Should contain threaded surfaceState === 2 marks
     expect(payload.surfaceState.some((s) => s === 2)).toBe(true);
   });
+
+  it('remueve material de forma progresiva y continua en sincronía con el avance de la herramienta', () => {
+    const ex = LATHE_EXERCISES[0];
+    const sim = new LatheSimulationController({
+      gcode: ex.gcode,
+      machine: lathe,
+      stock: ex.stock,
+      material: steel,
+      turretSlots: DEFAULT_TURRET_SLOTS,
+      profileDzMm: 0.2,
+      checkpointInterval: 6,
+    });
+
+    // Locate the first long external longitudinal turning pass (Z travel > 30 mm)
+    const longPass = sim.plan.segments.find(
+      (seg) =>
+        seg.kind === 'linear' &&
+        seg.spindleDir !== 'off' &&
+        Math.abs(seg.endZ - seg.startZ) > 30,
+    );
+    expect(longPass).toBeDefined();
+    const seg = longPass!;
+
+    // Advance exactly to the start of the long pass
+    sim.advanceToTime(seg.startTimeSec);
+    const v0 = sim.getAnalytics().removedVolumeCm3;
+
+    const sampleVol = (frac: number) => {
+      const t = seg.startTimeSec + seg.durationSec * frac;
+      sim.advanceToTime(t);
+      const a = sim.getAnalytics();
+      // Check raw stock ahead of current cutting tip (more negative Z than tip) remains untouched
+      if (frac > 0.1 && frac < 0.9) {
+        const aheadZ = a.currentZMm - 4;
+        const behindZ = a.currentZMm + 4;
+        expect(sim.profile.getOuterRadiusAt(aheadZ)).toBeCloseTo(ex.stock.diameter / 2, 1);
+        expect(sim.profile.getOuterRadiusAt(behindZ)).toBeLessThan(ex.stock.diameter / 2 - 0.5);
+      }
+      return a.removedVolumeCm3;
+    };
+
+    const v25 = sampleVol(0.25);
+    const v50 = sampleVol(0.5);
+    const v75 = sampleVol(0.75);
+    const v100 = sampleVol(1.0);
+
+    expect(v25).toBeGreaterThan(v0);
+    expect(v50).toBeGreaterThan(v25);
+    expect(v75).toBeGreaterThan(v50);
+    expect(v100).toBeGreaterThan(v75);
+    expect(sim.getAnalytics().collisions.filter((c) => c.severity === 'critical')).toHaveLength(0);
+
+    // Compare continuous end-of-segment profile against clean discrete stepForward replay
+    const contSnap = Array.from(sim.getRenderPayload().rExt);
+    const discrete = new LatheSimulationController({
+      gcode: ex.gcode,
+      machine: lathe,
+      stock: ex.stock,
+      material: steel,
+      turretSlots: DEFAULT_TURRET_SLOTS,
+      profileDzMm: 0.2,
+      checkpointInterval: 6,
+    });
+    for (let i = 0; i <= seg.index; i++) discrete.stepForward();
+    const discSnap = Array.from(discrete.getRenderPayload().rExt);
+    expect(contSnap.length).toBe(discSnap.length);
+    let maxDiffMm = 0;
+    for (let i = 0; i < contSnap.length; i++) {
+      maxDiffMm = Math.max(maxDiffMm, Math.abs(contSnap[i] - discSnap[i]));
+    }
+    expect(maxDiffMm).toBeLessThan(1e-3);
+
+    // Backward fractional seekToTime must restore exact un-carved stock ahead of target Z
+    const backT = seg.startTimeSec + seg.durationSec * 0.25;
+    sim.seekToTime(backT);
+    const backA = sim.getAnalytics();
+    expect(backA.removedVolumeCm3).toBeCloseTo(v25, 6);
+    expect(sim.profile.getOuterRadiusAt(backA.currentZMm - 4)).toBeCloseTo(ex.stock.diameter / 2, 1);
+  });
+
+  it('no duplica eventos de colisión al avanzar en múltiples sub-pasos fraccionarios', () => {
+    const ex = LATHE_EXERCISES[3];
+    const cont = new LatheSimulationController({
+      gcode: ex.gcode,
+      machine: lathe,
+      stock: ex.stock,
+      material: steel,
+      turretSlots: DEFAULT_TURRET_SLOTS,
+    });
+    const steps = 60;
+    const total = cont.plan.totalDurationSec;
+    for (let i = 1; i <= steps; i++) {
+      cont.advanceToTime((total * i) / steps);
+    }
+
+    const disc = new LatheSimulationController({
+      gcode: ex.gcode,
+      machine: lathe,
+      stock: ex.stock,
+      material: steel,
+      turretSlots: DEFAULT_TURRET_SLOTS,
+    });
+    while (disc.stepForward()) {
+      // advance
+    }
+    expect(cont.getAnalytics().collisionCount).toBe(disc.getAnalytics().collisionCount);
+  });
 });

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { CollisionEvent } from '@/engine/collision-detection/latheCollision';
 import type { LatheTurretSide } from '@/engine/kinematics/frames';
+import { isoPointToThree } from '@/engine/kinematics/isoToThree';
+import { applyLatheBedRoll } from '@/engine/kinematics/latheRigDimensions';
 import type { MotionSegment } from '@/engine/motion-planner';
 
 export interface ToolpathOverlayHandle {
@@ -35,8 +37,10 @@ export function createToolpathOverlay(): ToolpathOverlayHandle {
     }
   };
 
-  const toThree = (xRad: number, z: number, side: LatheTurretSide): [number, number, number] =>
-    side === 'front' ? [z, -xRad, 0] : [z, xRad, 0];
+  const toThree = (xRad: number, z: number, side: LatheTurretSide): [number, number, number] => {
+    const rolled = applyLatheBedRoll(isoPointToThree({ x: xRad, y: 0, z }, 'lathe', side), side);
+    return [rolled.x, rolled.y, rolled.z];
+  };
 
   return {
     group,

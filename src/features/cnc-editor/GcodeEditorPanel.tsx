@@ -1,6 +1,7 @@
 import { Play } from 'lucide-react';
 import { LATHE_EXERCISES } from '@/data/exercises/latheExercises';
 import type { Diagnostic } from '@/engine/gcode-parser';
+import { useStrings } from '@/i18n';
 
 interface GcodeEditorPanelProps {
   gcode: string;
@@ -19,17 +20,22 @@ export function GcodeEditorPanel({
   activeLine,
   diagnostics,
 }: GcodeEditorPanelProps) {
+  const s = useStrings();
+  const gp = s.panels.gcode;
   const lines = gcode.replace(/\r\n/g, '\n').split('\n');
   const errorLines = new Set(diagnostics.filter((d) => d.severity === 'error').map((d) => d.line));
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-2.5 text-xs">
+    <div className="flex flex-col gap-2.5 text-xs">
       <div className="flex items-center gap-1.5">
+        <label htmlFor="gcode-exercise-select" className="sr-only">
+          {gp.exerciseLabel}
+        </label>
         <select
-          aria-label="Cargar ejercicio predefinido"
+          id="gcode-exercise-select"
           onChange={(e) => e.target.value && onSelectExercise(e.target.value)}
           defaultValue={LATHE_EXERCISES[0].id}
-          className="min-w-0 flex-1 rounded-md border border-[#cbd5e1] bg-white px-2 py-1 text-[11px] font-medium text-[#0f172a]"
+          className="min-w-0 flex-1 rounded-md border border-[#cbd5e1] bg-white px-2 py-1.5 text-[11px] font-medium text-[#0f172a]"
         >
           {LATHE_EXERCISES.map((ex) => (
             <option key={ex.id} value={ex.id}>
@@ -40,15 +46,15 @@ export function GcodeEditorPanel({
         <button
           type="button"
           onClick={onCompile}
-          className="flex shrink-0 items-center gap-1 rounded-md bg-[#2563eb] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#1d4ed8] cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#2563eb] px-3 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-[#1d4ed8] cursor-pointer"
         >
           <Play className="h-3 w-3" />
-          Compilar
+          {gp.compileButton}
         </button>
       </div>
 
       {/* Editor surface with line gutter */}
-      <div className="cad-scroll relative flex min-h-0 flex-1 overflow-auto rounded-md border border-[#e2e8f0] bg-[#f8fafc]">
+      <div className="cad-scroll relative flex min-h-[420px] max-h-[68dvh] overflow-auto rounded-lg border border-[#e2e8f0] bg-[#f8fafc]">
         <div className="select-none border-r border-[#e2e8f0] bg-[#f1f5f9] px-1.5 py-2 text-right font-mono-code text-[11px] leading-5 text-[#64748b] tabular-nums">
           {lines.map((_, idx) => {
             const ln = idx + 1;
@@ -74,14 +80,14 @@ export function GcodeEditorPanel({
           value={gcode}
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
-          aria-label="Editor de código G-code"
+          aria-label={s.drawer.tabGcode}
           className="font-mono-code min-h-full w-full resize-none bg-transparent px-2.5 py-2 text-[11px] leading-5 text-[#0f172a] outline-none whitespace-pre"
-          rows={Math.max(24, lines.length)}
+          rows={Math.max(22, lines.length)}
         />
       </div>
 
       <div className="text-[10px] text-[#64748b]">
-        Dialecto explícito: <span className="font-medium text-[#334155]">rs274-ngc+lathe-iso v0.1</span>. Edita y presiona Compilar.
+        {gp.dialectNote}: <span className="font-medium text-[#334155]">{s.dialectTag}</span>
       </div>
     </div>
   );

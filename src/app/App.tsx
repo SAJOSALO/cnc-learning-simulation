@@ -1,27 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Box,
-  Cpu,
-  Hand,
-  Layers,
-  Maximize2,
-  MousePointer2,
-  Orbit,
   Pause,
   Play,
   RotateCcw,
-  Ruler,
-  Scissors,
   SkipBack,
   SkipForward,
-  SlidersHorizontal,
-  Spline,
-  Wrench,
 } from 'lucide-react';
+import {
+  RightInspectorDrawer,
+  type DrawerTabId,
+} from '@/components/layout/RightInspectorDrawer';
+import { TopBar } from '@/components/layout/TopBar';
 import { ViewportCanvas } from '@/components/viewport/ViewportCanvas';
+import type { ViewportVisibilityFlags } from '@/components/viewport/FloatingViewportControls';
 import type { RenderQualityPreset } from '@/components/viewport/scene-look/studioEnvironment';
-import type { ViewportInteractionTool } from '@/components/viewport/ViewportController';
+import type {
+  ViewportController,
+  ViewportInteractionTool,
+  ViewportToolMotionState,
+} from '@/components/viewport/ViewportController';
 import {
   DEFAULT_TURRET_SLOTS,
   ISO_MATERIALS,
@@ -34,6 +31,7 @@ import {
 import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
 import type { Diagnostic } from '@/engine/gcode-parser';
 import type { LatheTurretSide, XProgrammingMode } from '@/engine/kinematics/frames';
+import type { TailstockMode } from '@/engine/kinematics/latheRigDimensions';
 import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 import { MeasureCaliperDialog } from '@/features/analytics/MeasureCaliperDialog';
@@ -44,14 +42,29 @@ import { EquationDictionaryPanel } from '@/features/equation-dictionary/Equation
 import { MachineSelectorModal } from '@/features/machine-selector/MachineSelectorModal';
 import { StockSetupDialog } from '@/features/stock-setup/StockSetupDialog';
 import { ToolLibraryDialog } from '@/features/tool-library/ToolLibraryDialog';
-import { es } from '@/i18n';
+import { useStrings } from '@/i18n';
 import type { CompiledPlanSummary, WorkerRequest, WorkerResponse } from '@/workers/protocol';
 import { loadWorkspaceState, saveWorkspaceState } from './persistence';
+import { transientBridge } from './transientStore';
 
-type LeftTab = 'project' | 'gcode' | 'sequence';
-type RightTab = 'telemetry' | 'equations' | 'validation';
+const DRAWER_WIDTH_KEY = 'cnc-sim-drawer-width';
+
+function getInitialDrawerWidth(): number {
+  if (typeof window === 'undefined') return 440;
+  try {
+    const raw = window.localStorage.getItem(DRAWER_WIDTH_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 280 && parsed <= 900) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 440;
+}
 
 export function App() {
+  const s = useStrings();
   const baseLathe = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'lathe-cnc-2x')!, []);
 
   const [turretSide, setTurretSide] = useState<LatheTurretSide>(baseLathe.turretSide ?? 'rear');
@@ -70,9 +83,18 @@ export function App() {
     [stock.materialId],
   );
 
-  // Simulation Worker state
+  // Simulation Worker & direct imperative ViewportController handle
   const workerRef = useRef<Worker | null>(null);
+  const viewportCtrlRef = useRef<ViewportController | null>(null);
   const reqIdRef = useRef(0);
+  const latestAnalyticsRef = useRef<ManufacturingAnalytics | null>(null);
+  const simTimeRef = useRef(0);
+  const isPlayingRef = useRef(false);
+  const inFlightAdvanceRef = useRef(false);
+  const lastUiSyncRef = useRef(0);
+  const stockRef = useRef(stock);
+  const summaryRef = useRef<CompiledPlanSummary | null>(null);
+
   const [summary, setSummary] = useState<CompiledPlanSummary | null>(null);
   const [analytics, setAnalytics] = useState<ManufacturingAnalytics | null>(null);
   const [workpiece, setWorkpiece] = useState<LatheProfilePayload | null>(null);
@@ -80,21 +102,34 @@ export function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
 
-  // Layout & UI state
-  const [leftTab, setLeftTab] = useState<LeftTab>('sequence');
-  const [rightTab, setRightTab] = useState<RightTab>('telemetry');
+  stockRef.current = stock;
+  summaryRef.current = summary;
+  isPlayingRef.current = isPlaying;
+
+  // Layout & Drawer state (VirtLabs-inspired viewport-first shell)
+  const [drawerOpen, setDrawerOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [drawerFullscreen, setDrawerFullscreen] = useState(false);
+  const [drawerWidthPx, setDrawerWidthPx] = useState<number>(getInitialDrawerWidth);
+  const [drawerTab, setDrawerTab] = useState<DrawerTabId>('sequence');
   const [focusedFormulaId, setFocusedFormulaId] = useState<string | null>(null);
+
   const [interactionTool, setInteractionTool] = useState<ViewportInteractionTool>('orbit');
   const [quality, setQuality] = useState<RenderQualityPreset>('balanced');
   const [sectionEnabled, setSectionEnabled] = useState(false);
+  const [tailstockMode, setTailstockMode] = useState<TailstockMode>('auto');
   const [autoCamera, setAutoCamera] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
-  const [visibility, setVisibility] = useState({
+  const [visibility, setVisibility] = useState<ViewportVisibilityFlags>({
     stock: true,
     toolpaths: true,
     materialRemoval: true,
     machine: true,
+    cabinet: true,
+    doorOpen: true,
     collisions: true,
+    chips: true,
   });
 
   // Native <dialog> modals
@@ -103,14 +138,35 @@ export function App() {
   const [measureOpen, setMeasureOpen] = useState(false);
   const [machineModalOpen, setMachineModalOpen] = useState(false);
 
+  const analyticsToToolState = useCallback(
+    (a: ManufacturingAnalytics | null, st: CylinderStockSpec): ViewportToolMotionState => ({
+      xRadMm: a?.currentXRadMm ?? st.diameter / 2 + 12,
+      zMm: a?.currentZMm ?? st.endAllowance + 20,
+      station: a?.activeStation ?? 1,
+      rpm: a?.rpm ?? 0,
+      spindleOn: a?.spindleDir !== 'off' && (a?.rpm ?? 0) > 0,
+      coolantOn: a?.coolantOn ?? false,
+      isCutting: a?.isCutting ?? false,
+      instantMrrCm3Min: a?.instantMrrCm3Min ?? 0,
+      feedMmRev: a?.feedMmRev ?? 0,
+      depthOfCutMm: a?.depthOfCutMm ?? 0,
+      vcMMin: a?.vcMMin ?? 0,
+      activeToolRole: a?.activeToolRole,
+    }),
+    [],
+  );
+
   const postToWorker = useCallback((msg: WorkerRequest) => {
     workerRef.current?.postMessage(msg);
   }, []);
 
   const compileCurrent = useCallback(
     (nextGcode = gcode, nextMachine = machine, nextStock = stock, nextMaterial = material) => {
+      isPlayingRef.current = false;
       setIsPlaying(false);
       setWorkerError(null);
+      inFlightAdvanceRef.current = false;
+      simTimeRef.current = 0;
       reqIdRef.current += 1;
       postToWorker({
         type: 'COMPILE',
@@ -137,17 +193,46 @@ export function App() {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
       if (msg.type === 'COMPILED') {
+        inFlightAdvanceRef.current = false;
+        simTimeRef.current = 0;
+        latestAnalyticsRef.current = msg.analytics;
+        summaryRef.current = msg.summary;
+        transientBridge.push(msg.workpiece, msg.analytics, true);
+        viewportCtrlRef.current?.setWorkpiecePayload(msg.workpiece);
+        viewportCtrlRef.current?.setToolState(analyticsToToolState(msg.analytics, stockRef.current));
         setSummary(msg.summary);
         setAnalytics(msg.analytics);
         setWorkpiece(msg.workpiece);
       } else if (msg.type === 'STATE') {
-        setAnalytics(msg.analytics);
-        setWorkpiece(msg.workpiece);
-        if (!msg.moved) {
-          setIsPlaying(false);
+        inFlightAdvanceRef.current = false;
+        latestAnalyticsRef.current = msg.analytics;
+        transientBridge.push(msg.workpiece, msg.analytics, !msg.continuous);
+
+        // Zero-React-thrash direct imperative update straight to Three.js (30–60 Hz)
+        viewportCtrlRef.current?.setWorkpiecePayload(msg.workpiece);
+        viewportCtrlRef.current?.setToolState(analyticsToToolState(msg.analytics, stockRef.current));
+
+        if (msg.continuous && isPlayingRef.current) {
+          const now = performance.now();
+          if (now - lastUiSyncRef.current >= 75) {
+            lastUiSyncRef.current = now;
+            setAnalytics(msg.analytics);
+          }
+          if (!msg.moved) {
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+            setAnalytics(msg.analytics);
+            setWorkpiece(msg.workpiece);
+          }
+        } else {
+          simTimeRef.current = msg.analytics.cycleTimeSec;
+          setAnalytics(msg.analytics);
+          setWorkpiece(msg.workpiece);
         }
       } else if (msg.type === 'ERROR') {
+        inFlightAdvanceRef.current = false;
         setWorkerError(msg.message);
+        isPlayingRef.current = false;
         setIsPlaying(false);
       }
     };
@@ -186,7 +271,7 @@ export function App() {
       worker.terminate();
       workerRef.current = null;
     };
-  }, [baseLathe]);
+  }, [baseLathe, analyticsToToolState]);
 
   // Persist workspace to IndexedDB (debounced)
   useEffect(() => {
@@ -203,15 +288,60 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [gcode, stock, turretSlots, turretSide, xProgrammingMode]);
 
-  // Playback timer advancing segments smoothly via Worker
+  // Persist drawer width preference
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DRAWER_WIDTH_KEY, String(Math.round(drawerWidthPx)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [drawerWidthPx]);
+
+  // True continuous real-time rAF clock feeding ADVANCE_TIME to Web Worker (30–60 Hz progressive removal)
   useEffect(() => {
     if (!isPlaying) return;
-    const intervalMs = Math.max(45, Math.round(240 / speed));
-    const timer = window.setInterval(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const totalDur = summaryRef.current?.totalDurationSec ?? 0;
+    if (totalDur > 0 && simTimeRef.current >= totalDur - 0.01) {
+      simTimeRef.current = 0;
+      inFlightAdvanceRef.current = true;
       reqIdRef.current += 1;
-      postToWorker({ type: 'STEP_FORWARD', requestId: reqIdRef.current });
-    }, intervalMs);
-    return () => window.clearInterval(timer);
+      postToWorker({ type: 'RESET', requestId: reqIdRef.current });
+    }
+
+    const loop = (now: number) => {
+      rafId = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const maxDur = summaryRef.current?.totalDurationSec ?? 0;
+      if (maxDur <= 0) return;
+
+      simTimeRef.current = Math.min(maxDur, simTimeRef.current + dt * speed);
+
+      if (!inFlightAdvanceRef.current) {
+        inFlightAdvanceRef.current = true;
+        reqIdRef.current += 1;
+        postToWorker({
+          type: 'ADVANCE_TIME',
+          requestId: reqIdRef.current,
+          timeSec: simTimeRef.current,
+        });
+      }
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (transientBridge.latestAnalytics) {
+        setAnalytics(transientBridge.latestAnalytics);
+      }
+      if (transientBridge.latestWorkpiece) {
+        setWorkpiece(transientBridge.latestWorkpiece);
+      }
+    };
   }, [isPlaying, speed, postToWorker]);
 
   const handleSelectExercise = (exerciseId: string) => {
@@ -238,40 +368,57 @@ export function App() {
 
   const handleExplainFormula = (formulaId: string) => {
     setFocusedFormulaId(formulaId);
-    setRightTab('equations');
+    setDrawerOpen(true);
+    setDrawerTab('equations');
   };
 
   const handleStepForward = () => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
+    inFlightAdvanceRef.current = false;
     reqIdRef.current += 1;
     postToWorker({ type: 'STEP_FORWARD', requestId: reqIdRef.current });
   };
 
   const handleStepBack = () => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
+    inFlightAdvanceRef.current = false;
     reqIdRef.current += 1;
     postToWorker({ type: 'STEP_BACKWARD', requestId: reqIdRef.current });
   };
 
   const handleReset = () => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
+    inFlightAdvanceRef.current = false;
+    simTimeRef.current = 0;
     reqIdRef.current += 1;
     postToWorker({ type: 'RESET', requestId: reqIdRef.current });
   };
 
   const handleSeekSegment = (idx: number) => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
+    inFlightAdvanceRef.current = false;
     reqIdRef.current += 1;
     postToWorker({ type: 'SEEK_SEGMENT', requestId: reqIdRef.current, segmentIndex: idx });
   };
 
   const handleSeekTime = (timeSec: number) => {
+    isPlayingRef.current = false;
     setIsPlaying(false);
+    inFlightAdvanceRef.current = false;
+    simTimeRef.current = timeSec;
     reqIdRef.current += 1;
     postToWorker({ type: 'SEEK_TIME', requestId: reqIdRef.current, timeSec });
   };
 
-  const activeToolSlot = turretSlots.find((s) => s.station === (analytics?.activeStation ?? 1)) ?? turretSlots[0];
+  const handleToggleVisibility = useCallback((key: keyof ViewportVisibilityFlags) => {
+    setVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const activeToolSlot = turretSlots.find((sl) => sl.station === (analytics?.activeStation ?? 1)) ?? turretSlots[0];
   const activeToolMeta = useMemo(() => {
     if (activeToolSlot.kind === 'iso-assembly') {
       const ins = resolveInsertById(activeToolSlot.insertId);
@@ -288,542 +435,360 @@ export function App() {
     };
   }, [activeToolSlot]);
 
+  const activeToolState = useMemo<ViewportToolMotionState>(
+    () => analyticsToToolState(analytics, stock),
+    [analytics, stock, analyticsToToolState],
+  );
+
   const diagnostics: readonly Diagnostic[] = summary?.diagnostics ?? [];
   const totalTime = Math.max(0.01, summary?.totalDurationSec ?? 0.01);
   const currentTime = analytics?.cycleTimeSec ?? 0;
-
-  // MCS vs WCS readout
   const wcsOffsetZ = 160;
-  const xDisplayed =
-    (analytics?.currentXRadMm ?? 45) * (machine.xProgrammingMode === 'diameter' ? 2 : 1);
-  const zDisplayed =
-    axisFrame === 'MCS' ? (analytics?.currentZMm ?? 40) + wcsOffsetZ : (analytics?.currentZMm ?? 40);
-
-  const toolBtnClass = (active: boolean) =>
-    `flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-      active
-        ? 'bg-[#eff6ff] text-[#1d4ed8] ring-1 ring-[#93c5fd]'
-        : 'text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
-    }`;
+  const issueCount =
+    diagnostics.filter((d) => d.severity === 'error').length + (analytics?.collisionCount ?? 0);
 
   return (
-    <div
-      className="grid h-[100dvh] w-full overflow-hidden bg-[#f4f6f9] text-[#0f172a]"
-      style={{
-        gridTemplateRows: '44px minmax(0, 1fr) 56px',
-        gridTemplateColumns: '292px minmax(0, 1fr) 310px',
-        gridTemplateAreas: `
-          "topbar topbar topbar"
-          "left viewport right"
-          "timeline timeline timeline"
-        `,
-      }}
-    >
-      {/* 1. TOP TOOLBAR */}
-      <header
-        style={{ gridArea: 'topbar' }}
-        className="flex items-center justify-between gap-2 border-b border-[#e2e8f0] bg-white px-3"
-      >
-        <div className="flex items-center gap-1 overflow-x-auto">
-          <span className="mr-2 shrink-0 text-[13px] font-semibold tracking-tight text-[#0f172a]">
-            {es.appName}
-          </span>
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#f4f6f9] text-[#0f172a]">
+      {/* 1. Uncluttered 50px TopBar */}
+      <TopBar
+        machineLabel={`${machine.shortCode} / G54`}
+        quality={quality}
+        drawerOpen={drawerOpen}
+        issueCount={issueCount}
+        onOpenMachineSelector={() => setMachineModalOpen(true)}
+        onOpenSetup={() => setSetupOpen(true)}
+        onOpenTools={() => setToolsOpen(true)}
+        onOpenMeasure={() => setMeasureOpen(true)}
+        onChangeQuality={setQuality}
+        onToggleDrawer={() => {
+          if (drawerOpen && drawerFullscreen) {
+            setDrawerFullscreen(false);
+          }
+          setDrawerOpen((v) => !v);
+        }}
+      />
 
-          <div className="mx-1 h-5 w-px bg-[#e2e8f0]" />
+      {/* 2. Main row: dominant 3D Viewport + collapsible/resizable/fullscreen Right Drawer */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#f4f6f9]">
+          <ViewportCanvas
+            machine={machine}
+            stock={stock}
+            material={material}
+            turretSlots={turretSlots}
+            payload={workpiece}
+            segments={summary?.segments ?? []}
+            collisions={analytics?.collisions ?? []}
+            activeToolState={activeToolState}
+            isPlaying={isPlaying}
+            quality={quality}
+            interactionTool={interactionTool}
+            sectionEnabled={sectionEnabled}
+            autoCamera={autoCamera}
+            tailstockMode={tailstockMode}
+            axisFrame={axisFrame}
+            wcsOffsetZ={wcsOffsetZ}
+            activeToolTitle={activeToolMeta.title}
+            visibility={visibility}
+            onChangeTool={setInteractionTool}
+            onFit={() => setFitSignal((n) => n + 1)}
+            onToggleSection={() => setSectionEnabled((v) => !v)}
+            onToggleVisibility={handleToggleVisibility}
+            onChangeTailstockMode={setTailstockMode}
+            onToggleAxisFrame={() => setAxisFrame((f) => (f === 'WCS' ? 'MCS' : 'WCS'))}
+            onControllerReady={(ctrl) => {
+              viewportCtrlRef.current = ctrl;
+            }}
+            fitSignal={fitSignal}
+          />
 
-          <button type="button" onClick={() => setInteractionTool('select')} className={toolBtnClass(interactionTool === 'select')} title={es.toolbar.select}>
-            <MousePointer2 className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{es.toolbar.select}</span>
-          </button>
-          <button type="button" onClick={() => setInteractionTool('orbit')} className={toolBtnClass(interactionTool === 'orbit')} title={es.toolbar.orbit}>
-            <Orbit className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{es.toolbar.orbit}</span>
-          </button>
-          <button type="button" onClick={() => setInteractionTool('pan')} className={toolBtnClass(interactionTool === 'pan')} title={es.toolbar.pan}>
-            <Hand className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{es.toolbar.pan}</span>
-          </button>
-          <button type="button" onClick={() => setFitSignal((n) => n + 1)} className={toolBtnClass(false)} title={es.toolbar.fit}>
-            <Maximize2 className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">{es.toolbar.fit}</span>
-          </button>
-
-          <div className="mx-1 h-5 w-px bg-[#e2e8f0]" />
-
-          <button type="button" onClick={() => setSectionEnabled((v) => !v)} className={toolBtnClass(sectionEnabled)}>
-            <Scissors className="h-3.5 w-3.5" />
-            {es.toolbar.section}
-          </button>
-          <button type="button" onClick={() => setMeasureOpen(true)} className={toolBtnClass(false)}>
-            <Ruler className="h-3.5 w-3.5" />
-            {es.toolbar.measure}
-          </button>
-
-          <div className="mx-1 h-5 w-px bg-[#e2e8f0]" />
-
-          <button type="button" onClick={() => setVisibility((v) => ({ ...v, stock: !v.stock }))} className={toolBtnClass(visibility.stock)}>
-            <Box className="h-3.5 w-3.5" />
-            {es.toolbar.stock}
-          </button>
-          <button type="button" onClick={() => setVisibility((v) => ({ ...v, toolpaths: !v.toolpaths }))} className={toolBtnClass(visibility.toolpaths)}>
-            <Spline className="h-3.5 w-3.5" />
-            {es.toolbar.toolpaths}
-          </button>
-          <button type="button" onClick={() => setVisibility((v) => ({ ...v, materialRemoval: !v.materialRemoval }))} className={toolBtnClass(visibility.materialRemoval)}>
-            <Layers className="h-3.5 w-3.5" />
-            {es.toolbar.materialRemoval}
-          </button>
-          <button type="button" onClick={() => setVisibility((v) => ({ ...v, machine: !v.machine }))} className={toolBtnClass(visibility.machine)}>
-            <Cpu className="h-3.5 w-3.5" />
-            {es.toolbar.machine}
-          </button>
-          <button type="button" onClick={() => setVisibility((v) => ({ ...v, collisions: !v.collisions }))} className={toolBtnClass(visibility.collisions)}>
-            <AlertTriangle className="h-3.5 w-3.5" />
-            {es.toolbar.collisions}
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" onClick={() => setSetupOpen(true)} className={toolBtnClass(false)}>
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            {es.toolbar.setupButton}
-          </button>
-          <button type="button" onClick={() => setToolsOpen(true)} className={toolBtnClass(false)}>
-            <Wrench className="h-3.5 w-3.5" />
-            {es.toolbar.toolsButton}
-          </button>
-
-          <select
-            aria-label="Calidad de renderizado"
-            value={quality}
-            onChange={(e) => setQuality(e.target.value as RenderQualityPreset)}
-            className="rounded-md border border-[#cbd5e1] bg-white px-2 py-1 text-[11px] font-medium text-[#334155]"
-          >
-            <option value="performance">{es.toolbar.qualityPerformance}</option>
-            <option value="balanced">{es.toolbar.qualityBalanced}</option>
-            <option value="studio">{es.toolbar.qualityStudio}</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setMachineModalOpen(true)}
-            className="rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-semibold text-[#0f172a] hover:bg-[#eff6ff] cursor-pointer tabular-nums"
-          >
-            {machine.shortCode} / G54
-          </button>
-        </div>
-      </header>
-
-      {/* 2. LEFT PANEL: Tabs + Pinned MACHINE AXES + ACTIVE TOOL */}
-      <aside
-        style={{ gridArea: 'left' }}
-        className="flex min-h-0 flex-col border-r border-[#e2e8f0] bg-white"
-      >
-        <div className="grid grid-cols-3 border-b border-[#e2e8f0] text-[11px] font-medium">
-          {(
-            [
-              ['project', es.leftPanel.tabProject],
-              ['gcode', es.leftPanel.tabGcode],
-              ['sequence', es.leftPanel.tabSequence],
-            ] as [LeftTab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setLeftTab(id)}
-              className={`border-b-2 py-2.5 transition-colors cursor-pointer ${
-                leftTab === id
-                  ? 'border-[#2563eb] text-[#1d4ed8]'
-                  : 'border-transparent text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="cad-scroll min-h-0 flex-1">
-          {leftTab === 'gcode' && (
-            <GcodeEditorPanel
-              gcode={gcode}
-              onChange={setGcode}
-              onCompile={() => compileCurrent()}
-              onSelectExercise={handleSelectExercise}
-              activeLine={analytics?.activeLine ?? 1}
-              diagnostics={diagnostics}
-            />
+          {workerError && (
+            <div className="absolute top-14 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-1.5 text-xs font-medium text-[#991b1b] shadow-sm">
+              {workerError}
+            </div>
           )}
+        </main>
 
-          {leftTab === 'project' && (
-            <div className="space-y-3 p-3 text-xs">
-              <section className="space-y-1.5 border-b border-[#e2e8f0] pb-3">
-                <h2 className="text-[11px] font-semibold text-[#475569]">Resumen de montaje</h2>
-                <div className="text-[11px] text-[#334155]">
-                  <div><strong>Máquina:</strong> {machine.name}</div>
-                  <div><strong>Material:</strong> ISO {material.isoGroup} · {material.name}</div>
-                  <div className="tabular-nums">
-                    <strong>Bruto:</strong> Ø{stock.diameter} × {stock.length} mm (L4={stock.clampedLength} mm)
+        <RightInspectorDrawer
+          open={drawerOpen}
+          fullscreen={drawerFullscreen}
+          widthPx={drawerWidthPx}
+          activeTab={drawerTab}
+          issueCount={issueCount}
+          onSelectTab={setDrawerTab}
+          onResizeWidth={setDrawerWidthPx}
+          onToggleFullscreen={() => setDrawerFullscreen((v) => !v)}
+          onClose={() => {
+            setDrawerFullscreen(false);
+            setDrawerOpen(false);
+          }}
+        >
+          {{
+            sequence: (
+              <div className="space-y-2.5">
+                {(summary?.operations ?? []).length === 0 ? (
+                  <p className="text-[11px] text-[#64748b]">{s.panels.sequence.empty}</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {summary?.operations.map((op) => {
+                      const active = analytics?.activeOperationLabel === op.label;
+                      return (
+                        <button
+                          key={`${op.index}-${op.label}`}
+                          type="button"
+                          onClick={() => handleSeekTime(op.endTimeSec)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#93c5fd] bg-[#eff6ff] text-[#1e3a8a]'
+                              : 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] hover:bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold">{op.label}</div>
+                            <div className="text-[10px] text-[#64748b] tabular-nums">
+                              {op.startTimeSec.toFixed(1)}s → {op.endTimeSec.toFixed(1)}s
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#475569] ring-1 ring-[#e2e8f0]">
+                            T{String(op.station).padStart(2, '0')}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div><strong>Torreta:</strong> {turretSide === 'rear' ? 'Trasera (rear)' : 'Delantera (front)'}</div>
-                </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSetupOpen(true)}
-                  className="mt-1 rounded-md border border-[#cbd5e1] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-medium text-[#1d4ed8] hover:bg-[#eff6ff] cursor-pointer"
+                  onClick={() => setDrawerTab('gcode')}
+                  className="mt-1 w-full rounded-lg border border-dashed border-[#cbd5e1] py-2 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#2563eb] hover:text-[#1d4ed8] cursor-pointer"
                 >
-                  Editar montaje y WCS
+                  {s.panels.sequence.openEditorButton}
                 </button>
-              </section>
+              </div>
+            ),
+            gcode: (
+              <GcodeEditorPanel
+                gcode={gcode}
+                onChange={setGcode}
+                onCompile={() => compileCurrent()}
+                onSelectExercise={handleSelectExercise}
+                activeLine={analytics?.activeLine ?? 1}
+                diagnostics={diagnostics}
+              />
+            ),
+            project: (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-3">
+                  <div className="text-[10px] font-semibold tracking-wider text-[#64748b] uppercase">
+                    {s.panels.project.setupSummaryTitle}
+                  </div>
+                  <div className="mt-2 space-y-1.5 text-[11px] text-[#334155]">
+                    <div className="flex justify-between gap-2">
+                      <span>{s.panels.project.machineLabel}:</span>
+                      <span className="font-semibold">{machine.shortCode}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>{s.panels.project.materialLabel}:</span>
+                      <span className="truncate font-semibold">
+                        ISO {material.isoGroup} · {material.name}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>{s.panels.project.stockLabel}:</span>
+                      <span className="font-semibold tabular-nums">
+                        Ø{stock.diameter} × {stock.length} / {stock.clampedLength} mm
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span>{s.panels.project.turretLabel}:</span>
+                      <span className="font-semibold">
+                        {turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort} ·{' '}
+                        {xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSetupOpen(true)}
+                    className="mt-3 w-full rounded-md border border-[#cbd5e1] bg-white py-1.5 text-[11px] font-medium text-[#0f172a] transition-colors hover:bg-[#eff6ff] hover:text-[#1d4ed8] cursor-pointer"
+                  >
+                    {s.panels.project.editSetupButton}
+                  </button>
+                </div>
 
-              <section className="space-y-1.5">
-                <h2 className="text-[11px] font-semibold text-[#475569]">Ejercicios rápidos</h2>
-                <ul className="space-y-1.5">
-                  {LATHE_EXERCISES.map((ex) => (
-                    <li key={ex.id}>
+                {/* Quick exercise cards */}
+                <div>
+                  <div className="mb-2 text-[10px] font-semibold tracking-wider text-[#64748b] uppercase">
+                    {s.panels.project.exercisesTitle}
+                  </div>
+                  <div className="space-y-1.5">
+                    {LATHE_EXERCISES.map((ex) => (
                       <button
+                        key={ex.id}
                         type="button"
                         onClick={() => handleSelectExercise(ex.id)}
-                        className="w-full rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-2 text-left transition-colors hover:border-[#93c5fd] hover:bg-[#eff6ff] cursor-pointer"
+                        className="w-full rounded-lg border border-[#e2e8f0] bg-white p-2.5 text-left transition-colors hover:border-[#93c5fd] hover:bg-[#eff6ff] cursor-pointer"
                       >
-                        <div className="font-semibold text-[#0f172a]">{ex.title}</div>
-                        <div className="mt-0.5 text-[10px] text-[#64748b]">{ex.difficulty} · {ex.summary}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] font-semibold text-[#0f172a]">{ex.title}</span>
+                          <span className="shrink-0 rounded bg-[#f1f5f9] px-1.5 py-0.5 text-[9px] font-medium text-[#475569]">
+                            {ex.difficulty}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[10px] text-[#64748b]">{ex.summary}</p>
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </div>
-          )}
-
-          {leftTab === 'sequence' && (
-            <div className="space-y-1.5 p-3 text-xs">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-[11px] font-semibold text-[#475569]">Secuencia de mecanizado</h2>
-                <span className="text-[10px] text-[#64748b] tabular-nums">
-                  {(summary?.operations.length ?? 0)} ops
-                </span>
+                    ))}
+                  </div>
+                </div>
               </div>
-              {summary?.operations.map((op) => {
-                const isActive = op.index === (summary.segments[analytics?.currentSegmentIndex ?? -1]?.operationIndex ?? 0);
-                return (
-                  <button
-                    key={op.index}
-                    type="button"
-                    onClick={() => handleSeekTime(op.startTimeSec)}
-                    className={`flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-[11px] transition-colors cursor-pointer ${
-                      isActive
-                        ? 'border-[#93c5fd] bg-[#eff6ff] font-medium text-[#1d4ed8]'
-                        : 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] hover:bg-[#f1f5f9]'
-                    }`}
-                  >
-                    <span className="truncate">
-                      {String(op.index + 1).padStart(2, '0')} · {op.label}
-                    </span>
-                    <span className="ml-2 shrink-0 text-[10px] text-[#64748b] tabular-nums">
-                      T{String(op.station).padStart(2, '0')}
-                    </span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setLeftTab('gcode')}
-                className="mt-2 w-full rounded-md border border-dashed border-[#cbd5e1] py-1.5 text-[11px] font-medium text-[#475569] hover:bg-[#f8fafc] cursor-pointer"
-              >
-                Abrir editor G-code
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Pinned MACHINE AXES (DRO) */}
-        <section className="border-t border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 text-xs">
-          <div className="mb-1.5 flex items-center justify-between">
-            <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
-              {es.leftPanel.machineAxes}
-            </h3>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setAxisFrame((f) => (f === 'WCS' ? 'MCS' : 'WCS'))}
-                className="rounded border border-[#cbd5e1] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#1d4ed8] cursor-pointer"
-              >
-                {axisFrame}
-              </button>
-              <span className="text-[10px] font-medium text-[#64748b]">
-                {machine.xProgrammingMode === 'diameter' ? es.leftPanel.diameterMode : es.leftPanel.radiusMode}
-              </span>
-            </div>
-          </div>
-          <div className="space-y-1.5 tabular-nums">
-            <div className="flex items-center gap-2">
-              <span className="w-3 font-semibold text-[#ef4444]">X</span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e2e8f0]">
-                <div
-                  className="h-full rounded-full bg-[#ef4444]"
-                  style={{ width: `${Math.min(100, Math.max(4, ((analytics?.currentXRadMm ?? 45) / 100) * 100))}%` }}
-                />
-              </div>
-              <span className="w-[78px] text-right font-semibold text-[#0f172a]">
-                {xDisplayed.toFixed(3)} mm
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 font-semibold text-[#3b82f6]">Z</span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e2e8f0]">
-                <div
-                  className="h-full rounded-full bg-[#3b82f6]"
-                  style={{ width: `${Math.min(100, Math.max(4, (((analytics?.currentZMm ?? 40) + 120) / 220) * 100))}%` }}
-                />
-              </div>
-              <span className="w-[78px] text-right font-semibold text-[#0f172a]">
-                {zDisplayed.toFixed(3)} mm
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Pinned ACTIVE TOOL */}
-        <section className="border-t border-[#e2e8f0] bg-white px-3 py-2.5 text-xs">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
-            {es.leftPanel.activeTool}
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate font-semibold text-[#0f172a]">{activeToolMeta.title}</div>
-              <div className="truncate text-[10px] text-[#64748b]">{activeToolMeta.subtitle}</div>
-            </div>
-            <span
-              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                analytics?.spindleDir && analytics.spindleDir !== 'off'
-                  ? 'bg-[#ecfdf5] text-[#059669]'
-                  : 'bg-[#f1f5f9] text-[#64748b]'
-              }`}
-            >
-              {analytics?.coolantOn ? 'M8 ON' : analytics?.spindleDir !== 'off' ? 'Girando' : 'Parado'}
-            </span>
-          </div>
-        </section>
-      </aside>
-
-      {/* 3. CENTER 3D VIEWPORT */}
-      <main style={{ gridArea: 'viewport' }} className="relative min-h-0 min-w-0">
-        {workerError && (
-          <div className="absolute top-14 left-1/2 z-20 -translate-x-1/2 rounded-md border border-[#fecaca] bg-[#fef2f2] px-3 py-1.5 text-xs font-medium text-[#991b1b] shadow-sm">
-            Error de simulación: {workerError}
-          </div>
-        )}
-        <ViewportCanvas
-          machine={machine}
-          stock={stock}
-          material={material}
-          turretSlots={turretSlots}
-          payload={workpiece}
-          segments={summary?.segments ?? []}
-          collisions={analytics?.collisions ?? []}
-          activeToolState={{
-            xRadMm: analytics?.currentXRadMm ?? stock.diameter / 2 + 12,
-            zMm: analytics?.currentZMm ?? stock.endAllowance + 20,
-            station: analytics?.activeStation ?? 1,
-            rpm: analytics?.rpm ?? 0,
-            spindleOn: (analytics?.spindleDir ?? 'off') !== 'off',
-            coolantOn: analytics?.coolantOn ?? false,
+            ),
+            telemetry: (
+              <TelemetryPanel analytics={analytics} onExplainFormula={handleExplainFormula} />
+            ),
+            equations: (
+              <EquationDictionaryPanel
+                analytics={analytics}
+                focusedFormulaId={focusedFormulaId}
+              />
+            ),
+            validation: (
+              <ValidationPanel
+                diagnostics={diagnostics}
+                analytics={analytics}
+                onJumpToSegment={handleSeekSegment}
+              />
+            ),
           }}
-          quality={quality}
-          interactionTool={interactionTool}
-          sectionEnabled={sectionEnabled}
-          autoCamera={autoCamera}
-          visibility={visibility}
-          fitSignal={fitSignal}
-        />
-      </main>
+        </RightInspectorDrawer>
+      </div>
 
-      {/* 4. RIGHT PANEL: Telemetría / Ecuaciones / Validación */}
-      <aside
-        style={{ gridArea: 'right' }}
-        className="flex min-h-0 flex-col border-l border-[#e2e8f0] bg-white"
-      >
-        <div className="grid grid-cols-3 border-b border-[#e2e8f0] text-[11px] font-medium">
-          {(
-            [
-              ['telemetry', es.rightPanel.tabTelemetry],
-              ['equations', es.rightPanel.tabEquations],
-              ['validation', es.rightPanel.tabValidation],
-            ] as [RightTab, string][]
-          ).map(([id, label]) => {
-            const alertCount =
-              id === 'validation'
-                ? diagnostics.filter((d) => d.severity === 'error').length + (analytics?.collisionCount ?? 0)
-                : 0;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setRightTab(id)}
-                className={`border-b-2 py-2.5 transition-colors cursor-pointer ${
-                  rightTab === id
-                    ? 'border-[#2563eb] text-[#1d4ed8]'
-                    : 'border-transparent text-[#64748b] hover:text-[#0f172a]'
-                }`}
-              >
-                {label}
-                {alertCount > 0 && (
-                  <span className="ml-1 inline-block rounded bg-[#fef2f2] px-1 text-[10px] font-semibold text-[#dc2626] tabular-nums">
-                    {alertCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="cad-scroll min-h-0 flex-1">
-          {rightTab === 'telemetry' && (
-            <TelemetryPanel analytics={analytics} onExplainFormula={handleExplainFormula} />
-          )}
-          {rightTab === 'equations' && (
-            <EquationDictionaryPanel
-              analytics={analytics}
-              focusedFormulaId={focusedFormulaId}
-            />
-          )}
-          {rightTab === 'validation' && (
-            <ValidationPanel
-              diagnostics={diagnostics}
-              analytics={analytics}
-              onJumpToSegment={handleSeekSegment}
-            />
-          )}
-        </div>
-      </aside>
-
-      {/* 5. BOTTOM TIMELINE */}
-      <footer
-        style={{ gridArea: 'timeline' }}
-        className="flex items-center gap-3 border-t border-[#e2e8f0] bg-white px-4"
-      >
-        <div className="flex items-center gap-1">
+      {/* 3. Always-visible 56px Bottom Playback Timeline */}
+      <footer className="flex h-[var(--timeline-h)] w-full shrink-0 items-center gap-3 border-t border-[#e2e8f0] bg-white px-4">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={handleReset}
-            aria-label={es.timeline.reset}
-            title={es.timeline.reset}
-            className="rounded-md p-1.5 text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            className="rounded-md p-1.5 text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            title={s.timeline.reset}
+            aria-label={s.timeline.reset}
           >
             <RotateCcw className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={handleStepBack}
-            aria-label={es.timeline.stepBack}
-            title={es.timeline.stepBack}
-            className="rounded-md p-1.5 text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            className="rounded-md p-1.5 text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            title={s.timeline.stepBack}
+            aria-label={s.timeline.stepBack}
           >
             <SkipBack className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={() => setIsPlaying((p) => !p)}
-            aria-label={isPlaying ? es.timeline.pause : es.timeline.play}
-            className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2563eb] text-white hover:bg-[#1d4ed8] cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2563eb] text-white shadow-xs transition-colors hover:bg-[#1d4ed8] cursor-pointer"
+            title={isPlaying ? s.timeline.pause : s.timeline.play}
+            aria-label={isPlaying ? s.timeline.pause : s.timeline.play}
           >
-            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
           </button>
           <button
             type="button"
             onClick={handleStepForward}
-            aria-label={es.timeline.stepForward}
-            title={es.timeline.stepForward}
-            className="rounded-md p-1.5 text-[#475569] hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            className="rounded-md p-1.5 text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#0f172a] cursor-pointer"
+            title={s.timeline.stepForward}
+            aria-label={s.timeline.stepForward}
           >
             <SkipForward className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="w-24 shrink-0 text-[11px] font-medium text-[#334155] tabular-nums">
+        <span className="shrink-0 font-mono-code text-[11px] font-medium text-[#334155] tabular-nums">
           {currentTime.toFixed(1)}s / {totalTime.toFixed(1)}s
+        </span>
+
+        {/* Segmented operation timeline bar */}
+        <div className="relative flex h-6 min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-md bg-[#f1f5f9] px-0.5">
+          {(summary?.operations ?? []).map((op) => {
+            const leftPct = (op.startTimeSec / totalTime) * 100;
+            const widthPct = Math.max(2, ((op.endTimeSec - op.startTimeSec) / totalTime) * 100);
+            const active = currentTime >= op.startTimeSec && currentTime <= op.endTimeSec;
+            return (
+              <div
+                key={`${op.index}-bar`}
+                className={`absolute top-1 bottom-1 rounded-sm transition-colors ${
+                  active ? 'bg-[#2563eb]' : 'bg-[#cbd5e1]'
+                }`}
+                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                title={`${op.label} (${op.startTimeSec.toFixed(1)}–${op.endTimeSec.toFixed(1)} s)`}
+              />
+            );
+          })}
+          <input
+            type="range"
+            min={0}
+            max={totalTime}
+            step={0.01}
+            value={currentTime}
+            onChange={(e) => handleSeekTime(Number(e.target.value))}
+            aria-label={s.timeline.scrubLabel}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
         </div>
 
-        {/* Segmented operation timeline */}
-        <div className="relative flex min-w-0 flex-1 flex-col gap-1">
-          <div className="relative flex h-5 w-full overflow-hidden rounded border border-[#e2e8f0] bg-[#f8fafc]">
-            {summary?.operations.map((op) => {
-              const leftPct = (op.startTimeSec / totalTime) * 100;
-              const widthPct = Math.max(2, ((op.endTimeSec - op.startTimeSec) / totalTime) * 100);
-              return (
-                <button
-                  key={op.index}
-                  type="button"
-                  onClick={() => handleSeekTime(op.startTimeSec)}
-                  style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                  className="absolute top-0 bottom-0 truncate border-r border-[#cbd5e1] bg-[#eff6ff] px-1 text-left text-[9px] font-medium text-[#1d4ed8] hover:bg-[#dbeafe] cursor-pointer"
-                  title={op.label}
-                >
-                  {op.label}
-                </button>
-              );
-            })}
+        <div className="flex shrink-0 items-center gap-2">
+          <label className="sr-only" htmlFor="playback-speed-select">
+            {s.timeline.speedLabel}
+          </label>
+          <select
+            id="playback-speed-select"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            className="cursor-pointer rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-2 py-1 text-[11px] font-medium text-[#334155] tabular-nums"
+          >
+            <option value={0.25}>0.25×</option>
+            <option value={0.5}>0.5×</option>
+            <option value={1}>1×</option>
+            <option value={2}>2×</option>
+            <option value={5}>5×</option>
+            <option value={10}>10×</option>
+          </select>
+
+          <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[#475569] sm:flex">
             <input
-              type="range"
-              min={-1}
-              max={Math.max(0, (summary?.segments.length ?? 1) - 1)}
-              step={1}
-              value={analytics?.currentSegmentIndex ?? -1}
-              onChange={(e) => handleSeekSegment(Number(e.target.value))}
-              aria-label="Línea de tiempo de simulación"
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              type="checkbox"
+              checked={autoCamera}
+              onChange={(e) => setAutoCamera(e.target.checked)}
+              className="accent-[#2563eb]"
             />
-            <div
-              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#1d4ed8]"
-              style={{ left: `${Math.min(100, (currentTime / totalTime) * 100)}%` }}
-            />
-          </div>
+            {s.timeline.autoCamera}
+          </label>
         </div>
-
-        <select
-          aria-label="Velocidad de reproducción"
-          value={speed}
-          onChange={(e) => setSpeed(Number(e.target.value))}
-          className="rounded-md border border-[#cbd5e1] bg-white px-2 py-1 text-[11px] font-medium text-[#334155] tabular-nums"
-        >
-          <option value={0.5}>0.5×</option>
-          <option value={1}>1×</option>
-          <option value={2}>2×</option>
-          <option value={5}>5×</option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() => setAutoCamera((v) => !v)}
-          className={toolBtnClass(autoCamera)}
-        >
-          {es.timeline.autoCamera}
-        </button>
       </footer>
 
       {/* Native <dialog> Modals */}
       <StockSetupDialog
         open={setupOpen}
-        onClose={() => setSetupOpen(false)}
         stock={stock}
         turretSide={turretSide}
         xProgrammingMode={xProgrammingMode}
         onApply={handleApplySetup}
+        onClose={() => setSetupOpen(false)}
       />
       <ToolLibraryDialog
         open={toolsOpen}
-        onClose={() => setToolsOpen(false)}
         turretSlots={turretSlots}
+        onClose={() => setToolsOpen(false)}
       />
       <MeasureCaliperDialog
         open={measureOpen}
+        payload={transientBridge.latestWorkpiece ?? workpiece}
         onClose={() => setMeasureOpen(false)}
-        payload={workpiece}
       />
       <MachineSelectorModal
         open={machineModalOpen}
-        onClose={() => setMachineModalOpen(false)}
         activeMachineId={machine.id}
+        onClose={() => setMachineModalOpen(false)}
       />
     </div>
   );

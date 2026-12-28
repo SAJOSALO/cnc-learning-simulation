@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import type { Diagnostic } from '@/engine/gcode-parser';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
+import { useStrings } from '@/i18n';
 
 interface ValidationPanelProps {
   diagnostics: readonly Diagnostic[];
@@ -9,12 +10,14 @@ interface ValidationPanelProps {
 }
 
 export function ValidationPanel({ diagnostics, analytics, onJumpToSegment }: ValidationPanelProps) {
+  const s = useStrings();
+  const vp = s.panels.validation;
   const collisions = analytics?.collisions ?? [];
   const criticalCount = collisions.filter((c) => c.severity === 'critical').length;
   const parseErrors = diagnostics.filter((d) => d.severity === 'error').length;
 
   return (
-    <div className="flex flex-col gap-3 p-3 text-xs">
+    <div className="flex flex-col gap-3.5 text-xs">
       {/* Summary */}
       <div
         className={`flex items-start gap-2 rounded-lg border p-2.5 ${
@@ -29,21 +32,19 @@ export function ValidationPanel({ diagnostics, analytics, onJumpToSegment }: Val
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
         )}
         <div className="text-[11px] leading-snug">
-          {parseErrors > 0
-            ? `${parseErrors} error(es) de sintaxis / dialecto en G-code.`
-            : criticalCount > 0
-              ? `${criticalCount} colisión(es) crítica(s) detectada(s) durante la simulación.`
-              : 'Sin errores de dialecto ni colisiones críticas hasta el punto actual.'}
+          {parseErrors > 0 || criticalCount > 0
+            ? `${vp.issuesFound}: ${parseErrors} parser · ${criticalCount} colisiones`
+            : vp.allClear}
         </div>
       </div>
 
       {/* Parser diagnostics */}
-      <section className="space-y-1.5">
+      <section className="space-y-2">
         <h3 className="text-[11px] font-semibold text-[#475569]">
-          Diagnósticos de G-code ({diagnostics.length})
+          {vp.diagnosticsTitle} ({diagnostics.length})
         </h3>
         {diagnostics.length === 0 ? (
-          <p className="text-[11px] text-[#64748b]">Todo el código cumple el dialecto rs274-ngc+lathe-iso v0.1.</p>
+          <p className="text-[11px] text-[#64748b]">{vp.noDiagnostics}</p>
         ) : (
           <ul className="space-y-1.5">
             {diagnostics.map((d, idx) => (
@@ -56,7 +57,7 @@ export function ValidationPanel({ diagnostics, analytics, onJumpToSegment }: Val
                 }`}
               >
                 <div className="font-semibold tabular-nums">
-                  Línea {d.line} · {d.code}
+                  {vp.lineLabel} {d.line} · {d.code}
                 </div>
                 <div className="mt-0.5 leading-snug">{d.message}</div>
               </li>
@@ -66,12 +67,12 @@ export function ValidationPanel({ diagnostics, analytics, onJumpToSegment }: Val
       </section>
 
       {/* Collision events */}
-      <section className="space-y-1.5 border-t border-[#e2e8f0] pt-3">
+      <section className="space-y-2 border-t border-[#e2e8f0] pt-3">
         <h3 className="text-[11px] font-semibold text-[#475569]">
-          Colisiones e interferencias ({collisions.length})
+          {vp.collisionsTitle} ({collisions.length})
         </h3>
         {collisions.length === 0 ? (
-          <p className="text-[11px] text-[#64748b]">Sin colisiones registradas hasta el segmento actual.</p>
+          <p className="text-[11px] text-[#64748b]">{vp.noCollisions}</p>
         ) : (
           <ul className="space-y-1.5">
             {collisions.map((c) => (
@@ -87,7 +88,7 @@ export function ValidationPanel({ diagnostics, analytics, onJumpToSegment }: Val
                 >
                   <div className="flex items-center gap-1.5 font-semibold tabular-nums">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    {c.kind} · Línea {c.line}
+                    {c.kind} · {vp.lineLabel} {c.line}
                   </div>
                   <div className="mt-0.5 leading-snug">{c.message}</div>
                 </button>
