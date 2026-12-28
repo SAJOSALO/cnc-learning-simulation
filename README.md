@@ -22,3 +22,9 @@ npm run lint
 npx vitest run
 npm run build
 ```
+
+## Despliegue (Google Cloud Run)
+- **URL en vivo:** https://cnc-learning-sim-606741242552.us-east1.run.app
+- **Proyecto / región / servicio:** `vital-spring-v4flp` · `us-east1` · `cnc-learning-sim` (Starter Tier, Node.js 22 + [`server.mjs`](server.mjs))
+- **Guía completa y comandos de redespliegue/rollback:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+

@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "vital-spring-v4flp",
+    "production": "vital-spring-v4flp"
+  }
+}

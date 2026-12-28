@@ -45,3 +45,9 @@ Guía operativa obligatoria para todos los agentes que trabajan en este reposito
 - `src/workers/` — Web Worker de simulación con `ArrayBuffer`/`Float32Array` Transferables.
 - `tests/` — `unit/` (Vitest Node) y `e2e/` (Playwright).
 - `public/models/` — Carcasas `.glb` estáticas opcionales (sin importación CAD del usuario).
+
+## Despliegue (Google Cloud Run)
+- Guía persistente obligatoria antes de redesplegar: `docs/DEPLOYMENT.md`.
+- Destino activo (Starter Tier): proyecto `vital-spring-v4flp`, región `us-east1`, servicio `cnc-learning-sim`, URL `https://cnc-learning-sim-606741242552.us-east1.run.app`.
+- Ejecutar siempre `npm run build` antes de `gcloud alpha run deploy --no-build --base-image=nodejs22 --run-upload`, pasar `--quiet` y `CLOUDSDK_CORE_INTERACTIVE_UX_STYLE=OFF`, y **no** ejecutar `gcloud services enable`.
+
