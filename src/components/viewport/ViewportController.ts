@@ -141,8 +141,8 @@ export class ViewportController {
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(34, width / height, 0.5, 5000);
-    // Initial 'general' showcase view framing Photo 2 full CNC lathe cabinet
-    this.camera.position.set(360, 145, 1020);
+    // Initial 'general' showcase view framing full Haas ST-20 CNC lathe cabinet
+    this.camera.position.set(420, 175, 1180);
 
     this.renderer.setSize(width, height, false);
     this.env = setupStudioEnvironment(this.scene, this.renderer, options.quality);
@@ -150,7 +150,7 @@ export class ViewportController {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.target.set(-75, -70, -15);
+    this.controls.target.set(-45, -55, -50);
     this.controls.minDistance = 24;
     this.controls.maxDistance = 2200;
     this.controls.update();
@@ -372,25 +372,25 @@ export class ViewportController {
     switch (view) {
       case 'general':
         this.machineRig.setCutawayMode(false);
-        this.camera.position.set(360, 145, 1020);
-        this.controls.target.set(-75, -70, -15);
+        this.camera.position.set(420, 175, 1180);
+        this.controls.target.set(-45, -55, -50);
         break;
       case 'cut':
-        // Photo 1 exact straight-on machining chamber view framing probe, chuck, BMT turret, and tailstock
+        // Haas ST-20 interior cutaway framing probe, chuck, grounded Z/X ways, BMT turret & tailstock
         this.machineRig.setCutawayMode(true);
-        this.camera.position.set(14, 34, 435);
-        this.controls.target.set(-40, 18, -28);
+        this.camera.position.set(25, 38, 460);
+        this.controls.target.set(-30, 18, -35);
         break;
       case 'front':
         // Elevated axial view clearing foreground tailstock to inspect 35° slant plane down spindle
         this.machineRig.setCutawayMode(true);
-        this.camera.position.set(275, 142, 42);
-        this.controls.target.set(-35, 12, -26);
+        this.camera.position.set(320, 165, 58);
+        this.controls.target.set(-20, 18, -38);
         break;
       case 'top':
         this.machineRig.setCutawayMode(true);
-        this.camera.position.set(-15, 420, 45);
-        this.controls.target.set(-15, 0, -35);
+        this.camera.position.set(0, 520, 90);
+        this.controls.target.set(0, 0, -65);
         break;
     }
     this.controls.update();

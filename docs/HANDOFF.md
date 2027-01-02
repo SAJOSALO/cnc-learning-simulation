@@ -1,48 +1,30 @@
 # HANDOFF — Estado del Proyecto CNC Learning & Simulation
 
-> Última actualización: **Milestone 1 (Fase 1A), Milestone 2 (Fase 1B) y Milestone 3 (Fase 2 Torno CNC)** completados y verificados en lint, Vitest y build de producción.
+> Última actualización: **Milestone 1 (Torno Haas ST-20 — grounding, librea y barrenado T06)** completado y verificado visualmente en navegador. Siguen **Milestones 2 (Haas VF-2 3 ejes)**, **3 (Haas UMC-750 5 ejes A/C)** y **4 (Guía de usuario, atajos y auditoría final)**.
 
 ## Hitos completados
-- [x] **Milestone 1 — Fase 1, Entrega A (Fundación Headless)**:
-  - Extractos de libros cortados y guardados en `Libros/extractos/` (12 PDFs, `Libros/` en `.gitignore`).
-  - Documentación persistente: `AGENTS.md`, `docs/CONTEXTO_MAESTRO.md`, `docs/architecture/ADR-001`..`ADR-005`, `docs/reference/MATHEMATICAL_FOUNDATION.md`.
-  - Frontera headless estricta reforzada en `eslint.config.js` y `tests/unit/headless-boundary.test.ts`.
-  - Cinemática con doble rama (`toolToMcs`/`workpieceToMcs` lista para 5 ejes A/C), rotaciones puras $\det(M) = +1$ para torno `rear`/`front` y fresado.
-  - Decodificadores ISO 1832 / ISO 5608 + campos ISO 13399 + `validateInsertHolderCompatibility()` + `profile2d.ts`.
-  - Esquemas Zod + datos semilla (`MACHINE_PRESETS`, `ISO_MATERIALS`, `SEED_INSERTS`, `SEED_HOLDERS`, `SEED_SPECIAL_TOOLS`).
-- [x] **Milestone 2 — Fase 1, Entrega B (Visor 3D de estudio CAD + Web Worker + Layout 4 zonas)**:
-  - Three.js puro imperativo (`ViewportController`), `RoomEnvironment` + `PMREMGenerator` + `ACESFilmicToneMapping`, grilla infinita procedural `fwidth()`, textura procedural de metal torneado, plato de 3 garras, torreta 12 estaciones, boquillas Loc-Line ligadas a `M8/M9`, `ViewCube`, barra de escala métrica, planos de corte (`Sección`).
-  - Sin `Tool camera` (PiP) y sin métricas ficticias (`Fx/Fy/Fz`, `°C`, FFT, IA).
-  - Web Worker tipado (`src/workers/simulation.worker.ts`) transfiriendo buffers `Float32Array`/`Uint8Array` sin copia.
-  - Shell 4 zonas + línea de tiempo (`100dvh`, estética clara CAD 60-30-10, español con siglas CNC universales en `src/i18n/es.ts`).
-- [x] **Milestone 3 — Fase 2 Completa (Torno CNC)**:
-  - Parser `rs274-ngc+lathe-iso` v0.1 con conversión única `G20`, validación `G32/G33`, y diagnósticos explícitos con número de línea en códigos no soportados (`G71`, `M6`, macros `#`, etc.).
-  - `CNC-IR` + `motion-planner` (`G96`/`G50 S...`/`G97`, `G94`/`G95`, arcos `G18` con signo según `turretSide: 'rear' | 'front'`, `G41/G42`).
-  - Remoción dual radial `r_ext(z)`/`r_int(z)` continua (anti-tunneling) con volumen exacto y marcas de rosca.
-  - Detección de colisiones (`RAPID_IN_MATERIAL`, `SPINDLE_OFF_CUT`, `CHUCK_COLLISION`, `NON_CUTTING_BODY`, `AXIS_LIMIT_EXCEEDED`).
-  - Controlador determinista con *event sourcing* + checkpoints (`stepBackward()` bit-exacto).
-  - 10 ecuaciones ejecutables de torneado (`src/engine/formulas/turning.ts`) trazadas a Groover (5.ª ed.) y Boothroyd & Knight (2.ª ed.) con UI **KaTeX** + laboratorio **What-If**.
-  - Modales nativos `<dialog>`: `Montaje / WCS` (SVG *Main Sizes* + `rear`/`front` + `X Ø`/`X r`), `Herramientas ISO` (decodificador + validador + polígono 2D), `Medir 2D` (calibrador ortográfico interactivo), `Máquinas`.
-  - 4 ejercicios predefinidos (`src/data/exercises/latheExercises.ts`) y persistencia local IndexedDB (`src/app/persistence.ts`).
+- [x] **Fundación Headless & Visor 3D CAD (Fases 1A–2)**:
+  - Frontera headless estricta (`eslint.config.js` + `headless-boundary.test.ts`).
+  - Cinemática `toolToMcs`/`workpieceToMcs` lista para 2X/3X/5X A/C (`src/engine/kinematics/kinematicModel.ts`).
+  - Rotaciones puras $\det(M)=+1$ en `src/engine/kinematics/isoToThree.ts` (torno `rear`/`front`, fresado).
+  - Parser `rs274-ngc+lathe-iso` v0.1, `CNC-IR`, `motion-planner`, remoción dual `r_ext(z)`/`r_int(z)` continua y progresiva (`ADVANCE_TIME` en Web Worker Transferables), colisiones, checkpoints deterministas, 10 ecuaciones Groover/Boothroyd con KaTeX y laboratorio What-If.
+  - UI tipo VirtLabs (`TopBar`, `RightInspectorDrawer`, `FloatingViewportControls`, `FloatingDroPill`), español con siglas CNC universales en `src/i18n/es.ts`.
+  - Documentación persistente de despliegue Google Cloud Run (`docs/DEPLOYMENT.md`).
+- [x] **Milestone 1 — Torno CNC Haas ST-20 (grounding físico, librea y utilería T01–T06)**:
+  - Cámara ampliada (`chamberBackZ = -385`, `chamberRightZ >= 390`, `chamberTopY = 300`, `slantRailYLocal = 335`) con invariante headless `evaluateTurretEnclosureBounds()` (`latheRigDimensions.ts`, 18/18 tests).
+  - Librea Haas ST-20 en gabinete y LCD (`ST-20 · TORNO CNC · G54`, franjas rojas `#c81e24`, techo sellado, volante `MPG · JOG`, luces LED interiores cálidas).
+  - Cero piezas flotantes: bancada monolítica de fundición (`rearMonolith` / `frontBedPedestal`), guías lineales Z + husillo a bolas siempre visibles, guardas telescópicas Z/X dinámicas, carro Z (`zSaddleGroup`) con 4 patines y servomotor X, placa X empernada al cabezal BMT.
+  - Transportador helicoidal de virutas (*chip auger*) en mm reales (`520 mm` base, escala proporcional sin deformar el radio del tubo) alojado limpiamente dentro del canal inferior.
+  - Escala láser y graduaciones `10–50 mm` / `S16Q-SCLCR 09` en barra de mandrinar `T06` corregidas (fila única derecha, sin solapamiento, relación de aspecto cilíndrica corregida).
+  - Verificación en navegador: **0 errores JS/WebGL**, gabinete trasero/lateral 100 % sellado, auger contenido en canal, `T06` legible.
 
-## Resultados reales de verificación
-- `npm.cmd run lint` → **0 errores** (frontera headless verificada).
-- `npx.cmd vitest run` → **7/7 suites, 27/27 pruebas en verde** (1.28 s):
-  - `headless-boundary.test.ts` (1/1)
-  - `kinematics.test.ts` (6/6)
-  - `tooling-iso.test.ts` (4/4)
-  - `schemas.test.ts` (3/3)
-  - `formulas.test.ts` (5/5)
-  - `gcode-parser.test.ts` (3/3)
-  - `lathe-simulation.test.ts` (5/5)
-- `npm.cmd run build` → **0 errores** (`tsc -b && vite build`, worker empaquetado como chunk ES independiente `simulation.worker-*.js`).
-- **Pendiente de inspección manual en Chrome**: la verificación automatizada con el subagente `browser` no pudo conectarse porque Chrome no tenía depuración remota activa (`DevToolsActivePort` ausente). Ejecutar `npm.cmd run dev` y revisar visualmente `http://localhost:5173`.
+## Resultados reales de verificación (Milestone 1)
+- `npm run lint` → **0 errores**
+- `npx vitest run` → **9/9 archivos, 51/51 pruebas en verde**
+- `npm run build` → **0 errores** (`tsc -b && vite build`)
+- Despliegue activo Cloud Run: `https://cnc-learning-sim-606741242552.us-east1.run.app` (proyecto `vital-spring-v4flp`, región `us-east1`, Starter Tier).
 
-## Calculado y probado vs. Pendiente Fases 3–7
-- **Calculado y probado (Fases 1A, 1B y 2)**: núcleo headless completo de torno CNC, ISO 1832/5608/13399, cinemática 2X/3X/5X (`toolToMcs`/`workpieceToMcs`), 10 ecuaciones Groover/Boothroyd, remoción radial dual OD/ID, colisiones, reversibilidad determinista, Web Worker Transferables, UI 4 zonas + modales `<dialog>` + KaTeX + IndexedDB.
-- **Pendiente (Fases 3–7)**:
-  - Fase 3: Fresadora CNC 3 ejes (benchmark Z-map vs sparse chunks + `M6 Txx`).
-  - Fase 4: Fresadora CNC 5 ejes A/C (*trunnion*, vóxeles dispersos/SDF o multi-dexel).
-  - Fase 5: Biblioteca avanzada de herramientas, Kienzle (`kc1_1`, `mc`) y operaciones.
-  - Fase 6: Modo aprendizaje guiado paso a paso, evaluación automática y optimización económica (Gilbert/Taylor).
-  - Fase 7: Exploración STEP-NC (ISO 14649 / AP238).
+## Pendiente en ejecución autónoma (`/goal`)
+- [ ] **Milestone 2 — Fresadora CNC 3 ejes (Haas VF-2)**: parser `rs274-ngc+mill-iso`, remoción heightfield 2.5D continua, colisiones, fórmulas `milling.*`, 5 herramientas CAT40, 3 ejercicios, rig 3D Haas VF-2, worker/UI multimáquina, tests, QA visual, push GitHub y deploy Cloud Run.
+- [ ] **Milestone 3 — Fresadora CNC 5 ejes A/C Trunnion (Haas UMC-750)**: SDF 3D `Int16Array` cuantizado + cápsula orientada, `G43.4` TCPC, Surface Nets por chunks, rig 3D Haas UMC-750 con trunnion basculante A/C, 3 ejercicios, tests, QA visual, push GitHub y deploy Cloud Run.
+- [ ] **Milestone 4 — Guía de usuario, atajos, persistencia por máquina y auditoría final**: `UserGuideModal.tsx`, `docs/USER_GUIDE.md`, atajos (`Space`, `←/→`, `R`, `1–4`, `?`), IndexedDB por máquina, auditoría visual 3 máquinas, push GitHub y deploy final.

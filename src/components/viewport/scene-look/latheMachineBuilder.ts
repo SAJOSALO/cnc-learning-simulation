@@ -230,42 +230,95 @@ export function createLatheMachineRig(
     metalness: 0.28,
   });
 
+  const accentRedMat = new THREE.MeshStandardMaterial({
+    color: '#c81e24',
+    roughness: 0.32,
+    metalness: 0.24,
+  });
+  const ledStripMat = new THREE.MeshStandardMaterial({
+    color: '#f8fafc',
+    emissive: '#f1f5f9',
+    emissiveIntensity: 0.95,
+    roughness: 0.2,
+    metalness: 0.05,
+  });
+
   let mount = computeLatheMountGeometry(machine, stock);
   const TRAY_FLOOR_Y = -124;
 
-  // --- 1. Photo 1 Brushed Stainless Interior Machining Chamber ---
+  // --- 1. Haas ST-20 Brushed Stainless Interior Machining Chamber ---
   const interiorGroup = new THREE.Group();
   interiorGroup.name = 'lathe-interior-chamber';
   root.add(interiorGroup);
 
-  const backWallMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 316, 12), brushedWallMat);
+  const wallH = mount.chamberTopY - TRAY_FLOOR_Y; // 424 mm
+  const wallDepthZ = 152 - mount.chamberBackZ; // 537 mm
+
+  const backWallMesh = new THREE.Mesh(new THREE.BoxGeometry(1, wallH, 12), brushedWallMat);
   backWallMesh.receiveShadow = true;
   interiorGroup.add(backWallMesh);
 
-  const leftBulkheadMesh = new THREE.Mesh(new THREE.BoxGeometry(14, 316, 360), brushedWallMat);
+  const leftBulkheadMesh = new THREE.Mesh(new THREE.BoxGeometry(14, wallH, wallDepthZ), brushedWallMat);
   leftBulkheadMesh.receiveShadow = true;
   interiorGroup.add(leftBulkheadMesh);
 
-  const rightBulkheadMesh = new THREE.Mesh(new THREE.BoxGeometry(14, 316, 360), brushedWallMat);
+  const rightBulkheadMesh = new THREE.Mesh(new THREE.BoxGeometry(14, wallH, wallDepthZ), brushedWallMat);
   rightBulkheadMesh.receiveShadow = true;
   interiorGroup.add(rightBulkheadMesh);
 
-  // Sloped lower stainless chip chute leading down toward chip tray
-  const chuteMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 210), brushedWallMat);
-  chuteMesh.rotation.x = 0.26;
+  // Sloped lower stainless chip chute leading down toward spiral auger & chip tray
+  const chuteMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 290), brushedWallMat);
+  chuteMesh.rotation.x = 0.24;
   chuteMesh.receiveShadow = true;
   interiorGroup.add(chuteMesh);
 
   // Lower dark chip pan tray floor at Y = -124
-  const trayFloor = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 352), darkSlateMat);
+  const trayFloor = new THREE.Mesh(new THREE.BoxGeometry(1, 10, wallDepthZ), darkSlateMat);
   trayFloor.receiveShadow = true;
   interiorGroup.add(trayFloor);
+
+  // Interior warm-white LED worklight bars mounted high on left & rear wall
+  const ledBarLeft = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 170), ledStripMat);
+  const ledBarBack = new THREE.Mesh(new THREE.BoxGeometry(1, 8, 14), ledStripMat);
+  interiorGroup.add(ledBarLeft, ledBarBack);
+
+  // Lower spiral chip auger trough along chip chute floor
+  const augerGroup = new THREE.Group();
+  augerGroup.name = 'lathe-chip-auger';
+  const augerShaft = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 1, 16), darkSteelMat);
+  augerShaft.rotation.z = Math.PI / 2;
+  augerGroup.add(augerShaft);
+  const augerPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 160; i++) {
+    const t = i / 160;
+    const x = -260 + t * 520;
+    const ang = t * Math.PI * 2 * 16;
+    augerPts.push(new THREE.Vector3(x, Math.sin(ang) * 13, Math.cos(ang) * 13));
+  }
+  const augerHelix = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(augerPts), 180, 2.4, 8, false),
+    brightSteelMat,
+  );
+  augerGroup.add(augerHelix);
+  interiorGroup.add(augerGroup);
 
   // Recessed spindle nose collar ring on left bulkhead
   const spindleWallRing = new THREE.Mesh(new THREE.CylinderGeometry(86, 92, 16, 48), darkSteelMat);
   spindleWallRing.rotation.z = Math.PI / 2;
   spindleWallRing.receiveShadow = true;
   interiorGroup.add(spindleWallRing);
+
+  // Grounded structural cast-iron bed monolith supporting rear 35° slant ways down to chip tray floor
+  const rearMonolith = new THREE.Mesh(new THREE.BoxGeometry(1, 344, 152), castIronTexturedMat);
+  rearMonolith.castShadow = true;
+  rearMonolith.receiveShadow = true;
+  interiorGroup.add(rearMonolith);
+
+  // Horizontal front bed pedestal supporting ways in `front` (VirtLabs comparison) mode
+  const frontBedPedestal = new THREE.Mesh(new THREE.BoxGeometry(1, 118, 130), castIronTexturedMat);
+  frontBedPedestal.castShadow = true;
+  frontBedPedestal.receiveShadow = true;
+  interiorGroup.add(frontBedPedestal);
 
   // Headstock body hidden behind left bulkhead (optional GLB hook)
   const headstockGroup = new THREE.Group();
@@ -339,7 +392,7 @@ export function createLatheMachineRig(
   const jawGroup = new THREE.Group();
   chuckGroup.add(jawGroup);
 
-  // --- 3. Parked Left Tool-Setter Probe Arm (Photo 1 iconic detail) ---
+  // --- 3. Parked Left Tool-Setter Probe Arm ---
   const probeGroup = new THREE.Group();
   probeGroup.name = 'lathe-tool-setter-probe';
   root.add(probeGroup);
@@ -378,24 +431,73 @@ export function createLatheMachineRig(
   cuttingPlaneGroup.name = 'lathe-cutting-plane';
   root.add(cuttingPlaneGroup);
 
-  // Rear slant-bed rails + telescopic brushed stainless way covers (strictly behind spindle axis!)
+  const discR = BMT_TURRET_SPEC.discRadiusMm;
+  const discW = BMT_TURRET_SPEC.discThicknessMm;
+  const gbCenterX = discW / 2 + BMT_TURRET_SPEC.gearboxLengthMm / 2; // 76 mm strictly behind disc
+
+  // Z-axis linear ways & ballscrew (ALWAYS visible in both rear & front modes -> ZERO floating!)
   const slantWaysGroup = new THREE.Group();
   slantWaysGroup.name = 'lathe-slant-ways';
   cuttingPlaneGroup.add(slantWaysGroup);
 
-  const slantBedBacking = new THREE.Mesh(new THREE.BoxGeometry(1, 56, 154), castIronTexturedMat);
-  slantBedBacking.position.set(0, 228, 0);
+  const slantBedBacking = new THREE.Mesh(new THREE.BoxGeometry(1, 52, 144), castIronTexturedMat);
   slantBedBacking.receiveShadow = true;
+  slantBedBacking.castShadow = true;
   slantWaysGroup.add(slantBedBacking);
 
-  const slantRailA = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 14), chromeMat);
-  slantRailA.position.set(0, 198, -44);
-  const slantRailB = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 14), chromeMat);
-  slantRailB.position.set(0, 198, 44);
-  slantWaysGroup.add(slantRailA, slantRailB);
+  const slantRailA = new THREE.Mesh(new THREE.BoxGeometry(1, 12, 16), chromeMat);
+  const slantRailB = new THREE.Mesh(new THREE.BoxGeometry(1, 12, 16), chromeMat);
+  const zBallscrew = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 1, 20), chromeMat);
+  zBallscrew.rotation.z = Math.PI / 2;
+  slantWaysGroup.add(slantRailA, slantRailB, zBallscrew);
 
-  // Telescopic stainless X-way cover extending cleanly from turret gearbox back to slant rails
-  const xWayCover = new THREE.Mesh(new THREE.BoxGeometry(118, 12, 114), brushedWallMat);
+  // Dynamic telescoping stainless Z-axis way covers flanking the Z-saddle
+  const zWayCoverLeft = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 138), brushedWallMat);
+  const zWayCoverRight = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 138), brushedWallMat);
+  zWayCoverLeft.receiveShadow = true;
+  zWayCoverRight.receiveShadow = true;
+  slantWaysGroup.add(zWayCoverLeft, zWayCoverRight);
+
+  // Grounded Cast-Iron Z-Axis Saddle + X-Axis Cross-Slide Rails + Ballscrew + Servo Motor
+  const zSaddleGroup = new THREE.Group();
+  zSaddleGroup.name = 'lathe-z-saddle';
+  cuttingPlaneGroup.add(zSaddleGroup);
+
+  const zSaddleBody = new THREE.Mesh(new THREE.BoxGeometry(122, 30, 136), castIronTexturedMat);
+  zSaddleBody.position.set(gbCenterX, -10, 0);
+  zSaddleBody.castShadow = true;
+  zSaddleBody.receiveShadow = true;
+  zSaddleGroup.add(zSaddleBody);
+
+  // 4 machined linear bearing trucks clamping onto twin chrome Z-rails
+  for (const tx of [gbCenterX - 40, gbCenterX + 40]) {
+    for (const tz of [-46, 46]) {
+      const truck = new THREE.Mesh(new THREE.BoxGeometry(28, 16, 26), darkSteelMat);
+      truck.position.set(tx, 6, tz);
+      truck.castShadow = true;
+      zSaddleGroup.add(truck);
+    }
+  }
+
+  // X-axis servo motor perched behind saddle casting
+  const xServo = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 44, 18), darkSlateMat);
+  xServo.position.set(gbCenterX, 34, 0);
+  xServo.castShadow = true;
+  zSaddleGroup.add(xServo);
+  const xServoCap = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 8, 16), accentRedMat);
+  xServoCap.position.set(gbCenterX, 58, 0);
+  zSaddleGroup.add(xServoCap);
+
+  // Twin vertical/slant chrome X-axis cross-slide rails + central X-ballscrew (dynamically span to gearbox!)
+  const xRailA = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 14), chromeMat);
+  const xRailB = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 14), chromeMat);
+  const xBallscrew = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 1, 18), chromeMat);
+  xRailA.castShadow = true;
+  xRailB.castShadow = true;
+  zSaddleGroup.add(xRailA, xRailB, xBallscrew);
+
+  // Telescopic stainless X-way cover spanning cleanly between turret gearbox & Z-saddle
+  const xWayCover = new THREE.Mesh(new THREE.BoxGeometry(118, 1, 114), brushedWallMat);
   xWayCover.castShadow = true;
   xWayCover.receiveShadow = true;
   cuttingPlaneGroup.add(xWayCover);
@@ -405,9 +507,6 @@ export function createLatheMachineRig(
   turretCarriage.name = 'lathe-turret-carriage';
   cuttingPlaneGroup.add(turretCarriage);
 
-  const discR = BMT_TURRET_SPEC.discRadiusMm;
-  const discW = BMT_TURRET_SPEC.discThicknessMm;
-
   // Heavy speckled matte cast-iron turret gearbox tucked strictly BEHIND disc rear face (+X_local)
   const gearboxGroup = new THREE.Group();
   gearboxGroup.name = 'bmt-turret-gearbox';
@@ -415,16 +514,26 @@ export function createLatheMachineRig(
     new THREE.BoxGeometry(BMT_TURRET_SPEC.gearboxLengthMm, 116, 118),
     castIronTexturedMat,
   );
-  gbMain.position.set(discW / 2 + BMT_TURRET_SPEC.gearboxLengthMm / 2, 16, 0);
+  gbMain.position.set(gbCenterX, 16, 0);
   gbMain.castShadow = true;
   gbMain.receiveShadow = true;
   gearboxGroup.add(gbMain);
 
-  // Stepped bevel cap on top/back of gearbox (matching Photo 1 silhouette)
-  const gbStep = new THREE.Mesh(new THREE.BoxGeometry(72, 46, 98), castIronTexturedMat);
-  gbStep.position.set(discW / 2 + 58, 72, 0);
+  // Heavy X-carriage backing plate & linear bearing clamps gripping twin chrome X-rails
+  const xCarriagePlate = new THREE.Mesh(new THREE.BoxGeometry(116, 98, 126), darkSteelMat);
+  xCarriagePlate.position.set(gbCenterX, 24, 0);
+  xCarriagePlate.castShadow = true;
+  xCarriagePlate.receiveShadow = true;
+  gearboxGroup.add(xCarriagePlate);
+
+  // Stepped bevel cap on top/back of gearbox with subtle Haas red badge band
+  const gbStep = new THREE.Mesh(new THREE.BoxGeometry(72, 36, 98), castIronTexturedMat);
+  gbStep.position.set(discW / 2 + 58, 66, 0);
   gbStep.castShadow = true;
   gearboxGroup.add(gbStep);
+  const gbStripe = new THREE.Mesh(new THREE.BoxGeometry(74, 6, 100), accentRedMat);
+  gbStripe.position.set(discW / 2 + 58, 52, 0);
+  gearboxGroup.add(gbStripe);
 
   // Precision bright steel indexing adapter ring between disc and gearbox
   const adapterRingGeo = new THREE.CylinderGeometry(72, 76, 20, 36);
@@ -454,7 +563,7 @@ export function createLatheMachineRig(
   drumFrontCap.castShadow = true;
   turretDrum.add(drumFrontCap);
 
-  const drumCenterHub = new THREE.Mesh(new THREE.CylinderGeometry(20, 24, 14, 16), accentBlueMat);
+  const drumCenterHub = new THREE.Mesh(new THREE.CylinderGeometry(20, 24, 14, 16), accentRedMat);
   drumCenterHub.rotation.z = Math.PI / 2;
   drumCenterHub.position.set(-discW / 2 - 6, 0, 0);
   turretDrum.add(drumCenterHub);
@@ -482,7 +591,7 @@ export function createLatheMachineRig(
   toolTipMarker.add(tipDot);
   cuttingPlaneGroup.add(toolTipMarker);
 
-  // --- 6. Photo 1 Front-Rail Textured Cast-Iron Tailstock (independent of rear slant turret!) ---
+  // --- 6. Front-Rail Textured Cast-Iron Tailstock (independent of rear slant turret!) ---
   const frontRailBaseGroup = new THREE.Group();
   frontRailBaseGroup.name = 'tailstock-front-rails';
   root.add(frontRailBaseGroup);
@@ -508,7 +617,6 @@ export function createLatheMachineRig(
   tsSaddle.receiveShadow = true;
   tailstockGroup.add(tsSaddle);
 
-  // 4 hex mounting bolts on top of front tailstock saddle
   for (const bx of [44, 108]) {
     for (const bz of [20, 62]) {
       const bolt = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 6, 6), castIronTexturedMat);
@@ -533,7 +641,7 @@ export function createLatheMachineRig(
     bevelThickness: 2.5,
     bevelSegments: 2,
   });
-  tsBodyGeo.translate(0, 0, -10); // spans Z ∈ [-10, +64], uniting front saddle & spindle axis!
+  tsBodyGeo.translate(0, 0, -10);
   const tsBody = new THREE.Mesh(tsBodyGeo, castIronTexturedMat);
   tsBody.castShadow = true;
   tsBody.receiveShadow = true;
@@ -558,7 +666,6 @@ export function createLatheMachineRig(
   tsPoint.castShadow = true;
   tailstockGroup.add(tsPoint);
 
-  // Rear handwheel on right end of tailstock
   const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(20, 2.8, 10, 28), darkSteelMat);
   wheelRim.rotation.y = Math.PI / 2;
   wheelRim.position.set(134, 0, 0);
@@ -576,7 +683,6 @@ export function createLatheMachineRig(
   let lastToolZ = stock.endAllowance + 20;
   let activeToolRole = slots.find((sl) => sl.station === 1)?.role ?? 'external-turning';
 
-  // Smoothly blend drum center offset when switching radial <-> axial tools
   const initialDrum = computeTurretDrumCenter(lastToolXRad, lastToolZ, isAxialToolRole(activeToolRole));
   let curOffsetX = initialDrum.x - lastToolZ;
   let curOffsetY = initialDrum.y - lastToolXRad;
@@ -602,15 +708,38 @@ export function createLatheMachineRig(
   const syncCarriageAndWays = () => {
     const drumX = lastToolZ + curOffsetX;
     const drumY = lastToolXRad + curOffsetY;
+    const slantY = mount.slantRailYLocal;
+
     turretCarriage.position.set(drumX, drumY, 0);
+    zSaddleGroup.position.set(drumX, slantY, 0);
     toolTipMarker.position.set(lastToolZ, lastToolXRad, 0);
 
-    // Keep telescopic stainless X-way cover spanning cleanly between gearbox & slant bed rail
-    const wayStartY = 200;
-    const wayCenterY = (drumY + 40 + wayStartY) / 2;
-    const wayH = Math.max(18, Math.abs(wayStartY - (drumY + 30)));
-    xWayCover.scale.set(1, wayH / 12, 1);
-    xWayCover.position.set(drumX + discW / 2 + 58, wayCenterY, 0);
+    // Dynamic Z-axis telescoping stainless way covers between bulkheads & Z-saddle
+    const saddleLeftX = drumX + gbCenterX - 61;
+    const saddleRightX = drumX + gbCenterX + 61;
+    const leftSpan = Math.max(8, saddleLeftX - mount.headstockFrontZ);
+    const rightSpan = Math.max(8, mount.chamberRightZ - saddleRightX);
+    zWayCoverLeft.scale.set(leftSpan, 1, 1);
+    zWayCoverLeft.position.set(mount.headstockFrontZ + leftSpan / 2, slantY + 4, 0);
+    zWayCoverRight.scale.set(rightSpan, 1, 1);
+    zWayCoverRight.position.set(saddleRightX + rightSpan / 2, slantY + 4, 0);
+
+    // X-axis rails & ballscrew strictly connecting Z-saddle down to gearbox carriage plate
+    const xRailSpan = Math.max(24, slantY - (drumY + 8));
+    const xRailCenterY = -xRailSpan / 2;
+    xRailA.scale.set(1, xRailSpan, 1);
+    xRailA.position.set(gbCenterX, xRailCenterY, -38);
+    xRailB.scale.set(1, xRailSpan, 1);
+    xRailB.position.set(gbCenterX, xRailCenterY, 38);
+    xBallscrew.scale.set(1, xRailSpan, 1);
+    xBallscrew.position.set(gbCenterX, xRailCenterY, 0);
+
+    // Telescoping stainless X-way cover spanning cleanly between gearbox top & Z-saddle lip (never inverts!)
+    const coverBottomY = drumY + 62;
+    const coverTopY = slantY - 18;
+    const coverH = Math.max(12, coverTopY - coverBottomY);
+    xWayCover.scale.set(1, coverH, 1);
+    xWayCover.position.set(drumX + gbCenterX, coverBottomY + coverH / 2, 10);
   };
 
   const updateStockMount = (s: CylinderStockSpec): void => {
@@ -619,17 +748,34 @@ export function createLatheMachineRig(
 
     const bayW = mount.chamberRightZ - mount.headstockFrontZ;
     const bayCenterX = (mount.chamberRightZ + mount.headstockFrontZ) / 2;
+    const curWallH = mount.chamberTopY - TRAY_FLOOR_Y;
+    const curWallCenterY = (mount.chamberTopY + TRAY_FLOOR_Y) / 2;
+    const curWallCenterZ = (152 + mount.chamberBackZ) / 2;
 
-    // 1. Interior brushed stainless chamber walls & chip chute
-    backWallMesh.scale.set(bayW, 1, 1);
-    backWallMesh.position.set(bayCenterX, 34, mount.chamberBackZ);
-    leftBulkheadMesh.position.set(mount.headstockFrontZ - 7, 34, -42);
-    rightBulkheadMesh.position.set(mount.chamberRightZ + 7, 34, -42);
+    // 1. Interior brushed stainless chamber walls, ceiling LEDs, chip chute & spiral auger
+    backWallMesh.scale.set(bayW, curWallH / wallH, 1);
+    backWallMesh.position.set(bayCenterX, curWallCenterY, mount.chamberBackZ);
+    leftBulkheadMesh.position.set(mount.headstockFrontZ - 7, curWallCenterY, curWallCenterZ);
+    rightBulkheadMesh.position.set(mount.chamberRightZ + 7, curWallCenterY, curWallCenterZ);
     chuteMesh.scale.set(bayW, 1, 1);
-    chuteMesh.position.set(bayCenterX, -110, -108);
+    chuteMesh.position.set(bayCenterX, -108, -124);
     trayFloor.scale.set(bayW + 20, 1, 1);
-    trayFloor.position.set(bayCenterX, TRAY_FLOOR_Y - 5, -40);
+    trayFloor.position.set(bayCenterX, TRAY_FLOOR_Y - 5, curWallCenterZ);
     spindleWallRing.position.set(mount.headstockFrontZ + 4, 0, 0);
+
+    ledBarLeft.position.set(mount.headstockFrontZ + 12, mount.chamberTopY - 12, -32);
+    ledBarBack.scale.set(bayW * 0.72, 1, 1);
+    ledBarBack.position.set(bayCenterX, mount.chamberTopY - 12, mount.chamberBackZ + 28);
+
+    augerShaft.scale.set(1, bayW - 24, 1);
+    augerHelix.scale.set((bayW - 24) / 520, 1, 1);
+    augerGroup.position.set(bayCenterX, TRAY_FLOOR_Y + 16, -58);
+
+    // Grounded structural cast-iron bed monoliths
+    rearMonolith.scale.set(bayW + 8, 1, 1);
+    rearMonolith.position.set(bayCenterX, 46, -306);
+    frontBedPedestal.scale.set(bayW + 8, 1, 1);
+    frontBedPedestal.position.set(bayCenterX, -65, mount.slantRailYLocal + 16);
 
     // 2. Telescoping spindle bridge (headstock bulkhead -> chuck back flange, zero gap!)
     const bridgeLen = Math.max(8, mount.spindleBridgeLengthMm + 4);
@@ -666,14 +812,17 @@ export function createLatheMachineRig(
     // 4. Parked tool-setter probe anchored flush against left bulkhead
     probeGroup.position.set(mount.headstockFrontZ, 0, 0);
 
-    // 5. Rear slant-bed rail spans inside cuttingPlaneGroup
+    // 5. Rear/Front Z-axis linear ways & ballscrew inside cuttingPlaneGroup
     const slantLen = bayW + 16;
+    const slantY = mount.slantRailYLocal;
     slantBedBacking.scale.set(slantLen, 1, 1);
-    slantBedBacking.position.set(bayCenterX, 232, 0);
+    slantBedBacking.position.set(bayCenterX, slantY + 38, 0);
     slantRailA.scale.set(slantLen, 1, 1);
-    slantRailA.position.set(bayCenterX, 200, -44);
+    slantRailA.position.set(bayCenterX, slantY + 6, -46);
     slantRailB.scale.set(slantLen, 1, 1);
-    slantRailB.position.set(bayCenterX, 200, 44);
+    slantRailB.position.set(bayCenterX, slantY + 6, 46);
+    zBallscrew.scale.set(1, slantLen, 1);
+    zBallscrew.position.set(bayCenterX, slantY + 6, 0);
 
     // 6. Front chrome rails supporting independent tailstock
     const tsRailLen = Math.max(260, mount.chamberRightZ - Math.max(-40, mount.exposedMinZ + 40));
@@ -740,8 +889,10 @@ export function createLatheMachineRig(
   const updateTurretSide = (side: 'rear' | 'front'): void => {
     currentTurretSide = side;
     cuttingPlaneGroup.rotation.set(getCuttingPlaneGroupRotationX(side), 0, 0);
-    // Hide rear slant-bed walls visually only if needed, keep clean horizontal carriage in front mode
-    slantWaysGroup.visible = side === 'rear';
+    // Keep Z-ways ALWAYS visible and switch bed monolith support cleanly (zero floating in either mode!)
+    slantWaysGroup.visible = true;
+    rearMonolith.visible = side === 'rear';
+    frontBedPedestal.visible = side === 'front';
     syncCarriageAndWays();
   };
 
@@ -846,6 +997,8 @@ export function createLatheMachineRig(
       chromeMat.dispose();
       darkSteelMat.dispose();
       accentBlueMat.dispose();
+      accentRedMat.dispose();
+      ledStripMat.dispose();
       textures.dispose();
     },
   };

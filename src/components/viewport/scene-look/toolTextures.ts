@@ -108,11 +108,11 @@ export function createBoringBarScaleTexture(): THREE.CanvasTexture {
 
     // Axial depth graduation rings mapped along cylinder height (v=0 bottom -> cutting head, v=1 top -> sleeve)
     const marks: { y: number; label: string }[] = [
-      { y: 220, label: '10' },
-      { y: 175, label: '20' },
-      { y: 130, label: '30' },
-      { y: 85, label: '40' },
-      { y: 40, label: '50' },
+      { y: 230, label: '10' },
+      { y: 192, label: '20' },
+      { y: 154, label: '30' },
+      { y: 116, label: '40' },
+      { y: 78, label: '50' },
     ];
 
     for (const m of marks) {
@@ -120,37 +120,37 @@ export function createBoringBarScaleTexture(): THREE.CanvasTexture {
       ctx.fillRect(0, m.y - 0.75, 512, 1.5);
 
       // Minor halfway tick marks
-      ctx.fillStyle = 'rgba(148,163,184,0.48)';
-      ctx.fillRect(0, m.y + 22, 512, 1.0);
+      ctx.fillStyle = 'rgba(148,163,184,0.45)';
+      ctx.fillRect(0, m.y + 19, 512, 1.0);
 
-      // Crisp numeric depth labels facing straight +Z (u=0 -> x=0/512) and angled sides (170, 340)
+      // Single crisp row facing +Z (drawn at seam 0/512) and opposite side (256), aspect-corrected for cylinder UVs
       ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 22px "JetBrains Mono", "Consolas", monospace';
+      ctx.font = '700 18px "JetBrains Mono", "Consolas", monospace';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      for (const x of [0, 170, 340, 512]) {
-        ctx.fillText(m.label, x, m.y - 4);
+      ctx.textBaseline = 'middle';
+      for (const x of [0, 256, 512]) {
+        ctx.save();
+        ctx.translate(x, m.y - 9);
+        ctx.rotate(-Math.PI / 2);
+        ctx.scale(0.58, -1.45);
+        ctx.fillText(m.label, 0, 0);
+        ctx.restore();
       }
     }
 
-    // Crisp laser-etched ISO bar designation along +Z-facing flank
-    ctx.save();
-    ctx.fillStyle = 'rgba(226,232,240,0.82)';
-    ctx.font = '700 18px "JetBrains Mono", "Consolas", monospace';
-    ctx.textAlign = 'center';
-    ctx.translate(46, 130);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText('S16Q-SCLCR 09', 0, 0);
-    ctx.restore();
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(226,232,240,0.82)';
-    ctx.font = '700 18px "JetBrains Mono", "Consolas", monospace';
-    ctx.textAlign = 'center';
-    ctx.translate(466, 130);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText('S16Q-SCLCR 09', 0, 0);
-    ctx.restore();
+    // Crisp right-side-up laser-etched ISO bar designation along flanks, shifted clear of sleeve collar
+    for (const x of [112, 368]) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(226,232,240,0.88)';
+      ctx.font = '700 16px "JetBrains Mono", "Consolas", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.translate(x, 168);
+      ctx.rotate(-Math.PI / 2);
+      ctx.scale(0.58, -1.45);
+      ctx.fillText('S16Q-SCLCR 09', 0, 0);
+      ctx.restore();
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);

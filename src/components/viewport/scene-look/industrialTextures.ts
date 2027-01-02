@@ -130,11 +130,11 @@ function createCncControlPanelTexture(): THREE.CanvasTexture {
     // Outer frame for LCD screen (top-left)
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(26, 28, 282, 210);
-    ctx.fillStyle = '#1e3a8a';
+    ctx.fillStyle = '#c81e24';
     ctx.fillRect(34, 36, 266, 28);
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 15px monospace';
-    ctx.fillText('TORNO-CNC · G54', 44, 55);
+    ctx.fillText('ST-20 · TORNO CNC · G54', 44, 55);
 
     ctx.fillStyle = '#93c5fd';
     ctx.font = 'bold 24px monospace';
@@ -175,7 +175,7 @@ function createCncControlPanelTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#111827';
     ctx.fillRect(26, 306, 460, 174);
 
-    // Mode dial legend ring (left area — 3D knob mounts over it)
+    // Mode dial legend ring (right area — 3D MPG handwheel mounts over it)
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -183,7 +183,7 @@ function createCncControlPanelTexture(): THREE.CanvasTexture {
     ctx.stroke();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 11px sans-serif';
-    ctx.fillText('AUTO  MDI  JOG', 340, 340);
+    ctx.fillText('MPG · JOG', 350, 340);
 
     // E-stop ring legend (far left — 3D red mushroom mounts over it)
     ctx.fillStyle = '#facc15';
@@ -227,27 +227,29 @@ function createNameplateTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#1b2028';
     ctx.fillRect(0, 0, 512, 128);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = '#c81e24';
+    ctx.fillRect(0, 0, 18, 128);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 124);
 
-    // Blue brand square icon
-    ctx.fillStyle = '#2563eb';
-    ctx.fillRect(24, 24, 80, 80);
+    // Red industrial badge icon
+    ctx.fillStyle = '#c81e24';
+    ctx.fillRect(34, 24, 78, 80);
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(64, 64, 22, 0, Math.PI * 2);
+    ctx.arc(73, 64, 21, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 46px sans-serif';
-    ctx.fillText('CNC-LATHE', 124, 70);
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillText('ST-20', 132, 68);
+    ctx.fillStyle = '#e2e8f0';
     ctx.font = '600 22px monospace';
-    ctx.fillText('T2X · BMT-12 · ISO', 126, 102);
+    ctx.fillText('TORNO CNC · BMT-12 · 35°', 134, 102);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

@@ -6,6 +6,7 @@ import {
   applyLatheBedRoll,
   computeLatheMountGeometry,
   evaluateTurretClearance,
+  evaluateTurretEnclosureBounds,
   LATHE_BED_SLANT_DEG,
   shouldAutoRetractTailstock,
 } from '../../src/engine/kinematics/latheRigDimensions';
@@ -108,6 +109,37 @@ describe('evaluateTurretClearance — cero colisiones estructurales en torreta B
       expect(report.violations).toEqual([]);
       expect(report.clear).toBe(true);
       expect(report.minDiscClearanceMm).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('evaluateTurretEnclosureBounds — torreta y carro estrictamente dentro de la cabina Haas ST-20', () => {
+  const lathe = MACHINE_PRESETS.find((m) => m.id === 'lathe-cnc-2x')!;
+  const stdStock = {
+    kind: 'cylinder' as const,
+    materialId: 'aisi-1045',
+    diameter: 40,
+    length: 100,
+    clampedLength: 24,
+    endAllowance: 1,
+    innerDiameter: 0,
+  };
+  const longStock = { ...stdStock, diameter: 65, length: 180, clampedLength: 32, endAllowance: 2 };
+
+  const poses = [
+    { name: 'Estándar home radial', stock: stdStock, x: 55, z: 41, isAxial: false },
+    { name: 'Estándar home axial', stock: stdStock, x: 55, z: 41, isAxial: true },
+    { name: 'Estándar corte Z=-62', stock: stdStock, x: 18, z: -62, isAxial: false },
+    { name: 'Estándar taladrado Z=10', stock: stdStock, x: 0, z: 10, isAxial: true },
+    { name: 'Larga home radial', stock: longStock, x: 74, z: 42, isAxial: false },
+    { name: 'Larga home axial', stock: longStock, x: 74, z: 42, isAxial: true },
+  ];
+
+  for (const p of poses) {
+    it(`encierra completamente torreta/caja reductora/carro (${p.name})`, () => {
+      const report = evaluateTurretEnclosureBounds(lathe, p.stock, p.x, p.z, p.isAxial);
+      expect(report.violations).toEqual([]);
+      expect(report.inside).toBe(true);
     });
   }
 });

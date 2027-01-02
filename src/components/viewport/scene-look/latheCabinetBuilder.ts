@@ -89,6 +89,11 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
     roughness: 0.45,
     metalness: 0.35,
   });
+  const haasRedMat = new THREE.MeshStandardMaterial({
+    color: '#c81e24',
+    roughness: 0.34,
+    metalness: 0.18,
+  });
 
   // --- Shared dynamic dimensions rebuilt in updateMount ---
   let doorClosedX = -10;
@@ -127,13 +132,13 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
     const waistY = -134;
     const pedH = waistY - floorY; // 226
     const pedCenterY = (floorY + waistY) / 2;
-    const backZ = mount.chamberBackZ - 32; // -247
-    const frontZ = 148;
+    const backZ = mount.chamberBackZ - 30; // -415 (fully encloses slant-bed monolith!)
+    const frontZ = 156;
     const depthZ = frontZ - backZ;
     const centerZ = (frontZ + backZ) / 2;
-    const topY = 232;
+    const topY = mount.chamberTopY + 18; // 318
 
-    // 1. Matte charcoal pedestal base (split slightly with forklift/leveling cutouts like Photo 2)
+    // 1. Matte charcoal pedestal base (grounded on floorY = -360 with forklift cutouts)
     const pedestal = new THREE.Mesh(new THREE.BoxGeometry(totalW, pedH, depthZ), charcoalMat);
     pedestal.position.set(centerX, pedCenterY, centerZ);
     pedestal.castShadow = true;
@@ -146,55 +151,64 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
       cutout.position.set(fx, floorY + 18, frontZ - 2);
       frontCutawayGroup.add(cutout);
     }
-    // Center recessed clearance strip along bottom
-    const bottomGap = new THREE.Mesh(new THREE.BoxGeometry(190, 26, 8), louverMat);
+    const bottomGap = new THREE.Mesh(new THREE.BoxGeometry(220, 26, 8), louverMat);
     bottomGap.position.set(centerX + 20, floorY + 13, frontZ - 2);
     frontCutawayGroup.add(bottomGap);
 
-    // Pedestal nameplate (left) & louver panel (right) matching Photo 2
-    const nameplate = new THREE.Mesh(new THREE.PlaneGeometry(176, 44), nameplateMat);
-    nameplate.position.set(leftX + 128, waistY - 56, frontZ + 1.2);
+    // Haas-style nameplate (left) & louver panel (right)
+    const nameplate = new THREE.Mesh(new THREE.PlaneGeometry(196, 48), nameplateMat);
+    nameplate.position.set(leftX + 136, waistY - 56, frontZ + 1.2);
     frontCutawayGroup.add(nameplate);
 
-    const louverBox = new THREE.Mesh(new THREE.BoxGeometry(148, 92, 6), louverMat);
-    louverBox.position.set(rightX - 165, waistY - 118, frontZ + 0.5);
+    const louverBox = new THREE.Mesh(new THREE.BoxGeometry(164, 92, 6), louverMat);
+    louverBox.position.set(rightX - 180, waistY - 118, frontZ + 0.5);
     frontCutawayGroup.add(louverBox);
     for (let i = 0; i < 6; i++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(118, 4, 8), charcoalMat);
-      slat.position.set(rightX - 165, waistY - 88 - i * 12, frontZ + 1.5);
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(134, 4, 8), charcoalMat);
+      slat.position.set(rightX - 180, waistY - 88 - i * 12, frontZ + 1.5);
       frontCutawayGroup.add(slat);
     }
 
-    // Small dark model tag above louver
-    const modelTag = new THREE.Mesh(new THREE.BoxGeometry(120, 24, 4), trimSteelMat);
-    modelTag.position.set(rightX - 112, waistY - 50, frontZ + 1.0);
+    const modelTag = new THREE.Mesh(new THREE.BoxGeometry(128, 24, 4), trimSteelMat);
+    modelTag.position.set(rightX - 118, waistY - 50, frontZ + 1.0);
     frontCutawayGroup.add(modelTag);
-    const modelInset = new THREE.Mesh(new THREE.BoxGeometry(112, 18, 4.5), badgeDarkMat);
-    modelInset.position.set(rightX - 112, waistY - 50, frontZ + 1.2);
+    const modelInset = new THREE.Mesh(new THREE.BoxGeometry(120, 18, 4.5), badgeDarkMat);
+    modelInset.position.set(rightX - 118, waistY - 50, frontZ + 1.2);
     frontCutawayGroup.add(modelInset);
 
-    // 2. White/gray upper back & right exterior enclosure (shellBackGroup stays subtly behind Photo 1 bay)
+    // 2. White/light-gray upper back & roof shell enclosing full chamber
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(totalW, topY - waistY, 24), whiteSheetMat);
     backWall.position.set(centerX, (topY + waistY) / 2, backZ + 12);
     backWall.receiveShadow = true;
     shellBackGroup.add(backWall);
 
+    // Roof enclosure deck over machining bay (auto-hidden in cutaway so Top view sees straight in!)
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(totalW, 18, depthZ - 12), whiteSheetMat);
+    roof.position.set(centerX, topY - 9, centerZ);
+    roof.castShadow = true;
+    frontCutawayGroup.add(roof);
+
     // White upper-left solid box wrapping the headstock
     const consoleRightX = mount.headstockFrontZ - 6;
     const consoleW = consoleRightX - leftX;
     const consoleCenterX = (leftX + consoleRightX) / 2;
-    const consoleBody = new THREE.Mesh(new THREE.BoxGeometry(consoleW, topY - waistY, depthZ - 26), whiteSheetMat);
-    consoleBody.position.set(consoleCenterX, (topY + waistY) / 2, centerZ - 13);
+    const consoleBody = new THREE.Mesh(new THREE.BoxGeometry(consoleW, topY - waistY, depthZ - 24), whiteSheetMat);
+    consoleBody.position.set(consoleCenterX, (topY + waistY) / 2, centerZ - 12);
     consoleBody.castShadow = true;
     consoleBody.receiveShadow = true;
     frontCutawayGroup.add(consoleBody);
 
-    // Angled left CNC control console face (Photo 2 iconic look)
-    const panelW = Math.min(210, consoleW - 44);
-    const panelH = 210;
+    // Signature Haas red vertical accent stripe beside CNC console
+    const consoleStripe = new THREE.Mesh(new THREE.BoxGeometry(10, topY - waistY - 24, 6), haasRedMat);
+    consoleStripe.position.set(consoleRightX - 8, (topY + waistY) / 2, frontZ - 20);
+    frontCutawayGroup.add(consoleStripe);
+
+    // Angled left Haas NGC-inspired control console face
+    const panelW = Math.min(216, consoleW - 44);
+    const panelH = 216;
     const panelGroup = new THREE.Group();
-    panelGroup.position.set(consoleCenterX - 4, 24, frontZ - 12);
-    panelGroup.rotation.x = -0.18;
+    panelGroup.position.set(consoleCenterX - 6, 48, frontZ - 12);
+    panelGroup.rotation.x = -0.16;
 
     const bezel = new THREE.Mesh(new THREE.BoxGeometry(panelW + 14, panelH + 14, 18), charcoalMat);
     panelGroup.add(bezel);
@@ -212,25 +226,33 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
     eStopCap.position.set(-panelW * 0.32, -panelH * 0.27, 17);
     panelGroup.add(eStopCap);
 
-    // 3D rotary mode dial
-    const dialKnob = new THREE.Mesh(new THREE.CylinderGeometry(11, 13, 12, 16), charcoalMat);
-    dialKnob.rotation.x = Math.PI / 2;
-    dialKnob.position.set(panelW * 0.25, -panelH * 0.27, 14);
-    panelGroup.add(dialKnob);
-    const dialPointer = new THREE.Mesh(new THREE.BoxGeometry(3.5, 16, 4), trimSteelMat);
-    dialPointer.position.set(panelW * 0.25, -panelH * 0.27 + 4, 20);
-    dialPointer.rotation.z = -0.45;
-    panelGroup.add(dialPointer);
+    // 3D MPG manual pulse generator jog handwheel
+    const mpgRim = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 6, 24), trimSteelMat);
+    mpgRim.rotation.x = Math.PI / 2;
+    mpgRim.position.set(panelW * 0.25, -panelH * 0.27, 13);
+    panelGroup.add(mpgRim);
+    const mpgCenter = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 7, 18), charcoalMat);
+    mpgCenter.rotation.x = Math.PI / 2;
+    mpgCenter.position.set(panelW * 0.25, -panelH * 0.27, 14.5);
+    panelGroup.add(mpgCenter);
+    const mpgCrank = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 10, 12), trimSteelMat);
+    mpgCrank.rotation.x = Math.PI / 2;
+    mpgCrank.position.set(panelW * 0.25 + 9, -panelH * 0.27 + 6, 19);
+    panelGroup.add(mpgCrank);
 
     frontCutawayGroup.add(panelGroup);
 
-    // Upper header fascia beam spanning machining bay
+    // Upper header fascia beam spanning machining bay + Haas red stripe
     const bayLeftX = consoleRightX;
     const bayRightX = mount.chamberRightZ + 12;
-    const header = new THREE.Mesh(new THREE.BoxGeometry(rightX - bayLeftX, 58, 72), whiteSheetMat);
-    header.position.set((bayLeftX + rightX) / 2, topY - 29, frontZ - 36);
+    const header = new THREE.Mesh(new THREE.BoxGeometry(rightX - bayLeftX, 66, 72), whiteSheetMat);
+    header.position.set((bayLeftX + rightX) / 2, topY - 33, frontZ - 36);
     header.castShadow = true;
     frontCutawayGroup.add(header);
+
+    const headerStripe = new THREE.Mesh(new THREE.BoxGeometry(rightX - bayLeftX, 11, 4), haasRedMat);
+    headerStripe.position.set((bayLeftX + rightX) / 2, topY - 54, frontZ + 1.5);
+    frontCutawayGroup.add(headerStripe);
 
     // Lower front splash apron lip along bottom edge of bay window
     const apron = new THREE.Mesh(new THREE.BoxGeometry(rightX - bayLeftX, 42, 22), whiteSheetMat);
@@ -239,21 +261,21 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
     frontCutawayGroup.add(apron);
 
     // Right end pillar framing the tailstock side access opening
-    const rightCol = new THREE.Mesh(new THREE.BoxGeometry(64, topY - waistY, depthZ - 26), whiteSheetMat);
-    rightCol.position.set(rightX - 32, (topY + waistY) / 2, centerZ - 13);
+    const rightCol = new THREE.Mesh(new THREE.BoxGeometry(64, topY - waistY, depthZ - 24), whiteSheetMat);
+    rightCol.position.set(rightX - 32, (topY + waistY) / 2, centerZ - 12);
     rightCol.castShadow = true;
     frontCutawayGroup.add(rightCol);
 
     // Upper-front door guide rail
     const doorRail = new THREE.Mesh(new THREE.BoxGeometry(rightX - bayLeftX, 8, 10), trimSteelMat);
-    doorRail.position.set((bayLeftX + rightX) / 2, topY - 58, frontZ + 4);
+    doorRail.position.set((bayLeftX + rightX) / 2, topY - 66, frontZ + 4);
     frontCutawayGroup.add(doorRail);
 
     // 3. Two-leaf telescoping charcoal safety door (100% bay width when closed, stacked right when open)
     const baySpan = bayRightX - bayLeftX;
-    const leafW = Math.max(190, baySpan * 0.52);
-    const doorH = topY - 58 - (waistY + 42) - 4;
-    const doorCenterY = (topY - 58 + waistY + 42) / 2;
+    const leafW = Math.max(220, baySpan * 0.52);
+    const doorH = topY - 66 - (waistY + 42) - 4;
+    const doorCenterY = (topY - 66 + waistY + 42) / 2;
 
     const buildDoorLeaf = (withHandle: boolean): THREE.Group => {
       const leaf = new THREE.Group();
@@ -356,6 +378,7 @@ export function createLatheCabinet(textures: IndustrialTextureSet): LatheCabinet
       estopRedMat.dispose();
       estopYellowMat.dispose();
       badgeDarkMat.dispose();
+      haasRedMat.dispose();
     },
   };
 }

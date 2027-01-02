@@ -212,6 +212,8 @@ export interface LatheMountGeometry {
   readonly frontRailZPositions: readonly [number, number];
   readonly chamberBackZ: number;
   readonly chamberRightZ: number;
+  readonly chamberTopY: number;
+  readonly slantRailYLocal: number;
   readonly tailstockCenterXEngagedZ: number;
   readonly tailstockRetractedZ: number;
   readonly nozzleAnchorZ: number;
@@ -226,6 +228,7 @@ export interface LatheMountGeometry {
  * - `jawFrontZ === exposedMinZ` (exact match with latheCollision.ts chuck datum)
  * - `spindleBridgeLengthMm >= 18` (chuck always bolted to headstock spindle nose)
  * - `bedMinZ <= headstockBackZ` (no unsupported headstock overhang)
+ * - `chamberBackZ`, `chamberRightZ`, `chamberTopY` strictly enclose the full turret & gearbox stroke
  */
 export function computeLatheMountGeometry(
   machine: MachineProfile,
@@ -258,7 +261,7 @@ export function computeLatheMountGeometry(
   const spindleBridgeEndZ = chuckBackZ;
   const spindleBridgeLengthMm = spindleBridgeEndZ - spindleBridgeStartZ;
 
-  const chamberRightZ = Math.max(275, zMax + 215);
+  const chamberRightZ = Math.max(390, zMax + 310);
   const bedMinZ = headstockBackZ - 14;
   const bedMaxZ = chamberRightZ;
   const railMinZ = headstockFrontZ + 12;
@@ -266,10 +269,12 @@ export function computeLatheMountGeometry(
   const bedTopY = -92;
   const cabinetFloorY = -360;
   const frontRailZPositions: readonly [number, number] = [18, 64];
-  const chamberBackZ = -215;
+  const chamberBackZ = -385;
+  const chamberTopY = 300;
+  const slantRailYLocal = 335;
 
   const tailstockCenterXEngagedZ = zMax;
-  const tailstockRetractedZ = Math.max(zMax + 140, 165);
+  const tailstockRetractedZ = Math.max(zMax + 150, 175);
   const nozzleAnchorZ = headstockFrontZ;
 
   return {
@@ -304,9 +309,88 @@ export function computeLatheMountGeometry(
     frontRailZPositions,
     chamberBackZ,
     chamberRightZ,
+    chamberTopY,
+    slantRailYLocal,
     tailstockCenterXEngagedZ,
     tailstockRetractedZ,
     nozzleAnchorZ,
+  };
+}
+
+export interface TurretEnclosureReport {
+  readonly inside: boolean;
+  readonly minWorldZ: number;
+  readonly maxWorldX: number;
+  readonly maxWorldY: number;
+  readonly violations: readonly string[];
+}
+
+/**
+ * Headless enclosure-bounds check verifying that the BMT turret disc, tool envelope,
+ * gearbox, and Z-saddle remain strictly inside the machined stainless chamber walls
+ * (no floating or poke-through into rear wall, right bulkhead, or roof).
+ */
+export function evaluateTurretEnclosureBounds(
+  machine: MachineProfile,
+  stock: CylinderStockSpec,
+  tipXRadMm: number,
+  tipZMm: number,
+  isAxial: boolean,
+): TurretEnclosureReport {
+  const side = machine.turretSide ?? 'rear';
+  const mount = computeLatheMountGeometry(machine, stock);
+  const drum = computeTurretDrumCenter(tipXRadMm, tipZMm, isAxial);
+  const a = getCuttingPlaneGroupRotationX(side);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+
+  // Sample extreme corners of gearbox + Z-saddle + 12-station radial tool envelope
+  const localXs = [
+    drum.x - BMT_TURRET_SPEC.axialTipAxialOffsetMm,
+    drum.x + BMT_TURRET_SPEC.discThicknessMm / 2 + BMT_TURRET_SPEC.gearboxLengthMm,
+  ];
+  const localYs = [drum.y - BMT_TURRET_SPEC.radialTipRadiusMm, mount.slantRailYLocal + 40];
+  const localZs = [-72, 72];
+
+  let minWorldZ = Number.POSITIVE_INFINITY;
+  let maxWorldX = Number.NEGATIVE_INFINITY;
+  let maxWorldY = Number.NEGATIVE_INFINITY;
+
+  for (const lx of localXs) {
+    for (const ly of localYs) {
+      for (const lz of localZs) {
+        const wy = ly * c - lz * s;
+        const wz = ly * s + lz * c;
+        if (lx > maxWorldX) maxWorldX = lx;
+        if (wy > maxWorldY) maxWorldY = wy;
+        if (wz < minWorldZ) minWorldZ = wz;
+      }
+    }
+  }
+
+  const violations: string[] = [];
+  if (side === 'rear' && minWorldZ <= mount.chamberBackZ) {
+    violations.push(
+      `Torreta/carro sobresale por la pared trasera (z=${minWorldZ.toFixed(1)} <= ${mount.chamberBackZ}).`,
+    );
+  }
+  if (maxWorldX >= mount.chamberRightZ) {
+    violations.push(
+      `Caja reductora sobresale por el mamparo derecho (x=${maxWorldX.toFixed(1)} >= ${mount.chamberRightZ}).`,
+    );
+  }
+  if (maxWorldY >= mount.chamberTopY) {
+    violations.push(
+      `Carro/guía sobresale por el techo de la cámara (y=${maxWorldY.toFixed(1)} >= ${mount.chamberTopY}).`,
+    );
+  }
+
+  return {
+    inside: violations.length === 0,
+    minWorldZ,
+    maxWorldX,
+    maxWorldY,
+    violations,
   };
 }
 
