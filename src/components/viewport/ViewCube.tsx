@@ -35,7 +35,7 @@ export function ViewCube({ quaternion, onSelectView }: ViewCubeProps) {
         <button type="button" onClick={() => onSelectView('cut')} className={faceClass} style={{ transform: 'translateZ(28px)' }}>
           {s.viewport.faceFront}
         </button>
-        <button type="button" onClick={() => onSelectView('general')} className={faceClass} style={{ transform: 'rotateY(180deg) translateZ(28px)' }}>
+        <button type="button" onClick={() => onSelectView('rear')} className={faceClass} style={{ transform: 'rotateY(180deg) translateZ(28px)' }}>
           {s.viewport.faceBack}
         </button>
         <button type="button" onClick={() => onSelectView('front')} className={faceClass} style={{ transform: 'rotateY(90deg) translateZ(28px)' }}>

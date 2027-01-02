@@ -15,7 +15,7 @@ function createBrushedStainlessTextures(): {
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
-  const size = 512;
+  const size = 1024;
   const colCanvas = document.createElement('canvas');
   colCanvas.width = size;
   colCanvas.height = size;
@@ -40,30 +40,30 @@ function createBrushedStainlessTextures(): {
     bCtx.fillRect(0, 0, size, size);
 
     for (let y = 0; y < size; y++) {
-      const band = Math.sin(y * 0.08) * 6 + Math.sin(y * 0.024) * 5;
+      const band = Math.sin(y * 0.04) * 6 + Math.sin(y * 0.012) * 5;
       const fine = (((Math.sin(y * 12.9898) * 43758.5453) % 1) - 0.5) * 18;
-      const v = Math.max(138, Math.min(205, Math.round(170 + band + fine * 0.7)));
+      const v = Math.max(138, Math.min(208, Math.round(170 + band + fine * 0.72)));
       cCtx.fillStyle = `rgb(${v - 2},${v},${v + 3})`;
       cCtx.fillRect(0, y, size, 1);
 
-      const rv = Math.max(66, Math.min(138, Math.round(98 - band * 1.4 + fine * 0.8)));
+      const rv = Math.max(58, Math.min(132, Math.round(92 - band * 1.4 + fine * 0.8)));
       rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
       rCtx.fillRect(0, y, size, 1);
 
-      const bv = Math.max(90, Math.min(170, Math.round(128 + fine * 1.3)));
+      const bv = Math.max(88, Math.min(172, Math.round(128 + fine * 1.35)));
       bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
       bCtx.fillRect(0, y, size, 1);
     }
 
-    // Subtle horizontal streak variation
-    for (let i = 0; i < 420; i++) {
+    // Fine horizontal brushed stainless streaks
+    for (let i = 0; i < 840; i++) {
       const x = ((Math.sin(i * 78.233) * 43758.5453) % 1 + 1) % 1 * size;
       const y = ((Math.sin(i * 39.425) * 19283.123) % 1 + 1) % 1 * size;
-      const len = 40 + (i % 140);
+      const len = 60 + (i % 220);
       const bright = i % 2 === 0;
-      cCtx.fillStyle = bright ? 'rgba(255,255,255,0.06)' : 'rgba(30,41,59,0.05)';
+      cCtx.fillStyle = bright ? 'rgba(255,255,255,0.065)' : 'rgba(20,30,46,0.055)';
       cCtx.fillRect(x, y, len, 1);
-      bCtx.fillStyle = bright ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+      bCtx.fillStyle = bright ? 'rgba(255,255,255,0.085)' : 'rgba(0,0,0,0.085)';
       bCtx.fillRect(x, y, len, 1);
     }
   }
@@ -73,6 +73,7 @@ function createBrushedStainlessTextures(): {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(2, 2);
+    t.anisotropy = 8;
     if (isColor) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
@@ -85,7 +86,7 @@ function createBrushedStainlessTextures(): {
 }
 
 function createCastIronBumpTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -96,7 +97,7 @@ function createCastIronBumpTexture(): THREE.CanvasTexture {
     for (let i = 0; i < size * size; i++) {
       const s = Math.sin(i * 12.9898 + (i % size) * 78.233) * 43758.5453;
       const n = (s - Math.floor(s));
-      const v = Math.max(70, Math.min(185, Math.round(92 + n * 76)));
+      const v = Math.max(66, Math.min(188, Math.round(90 + n * 82)));
       const p = i * 4;
       d[p] = v;
       d[p + 1] = v;
@@ -109,23 +110,26 @@ function createCastIronBumpTexture(): THREE.CanvasTexture {
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(4, 4);
+  t.anisotropy = 8;
   return t;
 }
 
 function createCncControlPanelTexture(): THREE.CanvasTexture {
-  const w = 512;
-  const h = 512;
+  const w = 1024;
+  const h = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    ctx.save();
+    ctx.scale(2, 2);
     // Charcoal recessed bezel
     ctx.fillStyle = '#1f2937';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, 512, 512);
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 6;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.strokeRect(10, 10, 492, 492);
 
     // Outer frame for LCD screen (top-left)
     ctx.fillStyle = '#0f172a';
@@ -169,7 +173,7 @@ function createCncControlPanelTexture(): THREE.CanvasTexture {
 
     // Divider bar
     ctx.fillStyle = '#334155';
-    ctx.fillRect(26, 286, w - 52, 4);
+    ctx.fillRect(26, 286, 460, 4);
 
     // Lower operator button matrix
     ctx.fillStyle = '#111827';
@@ -214,19 +218,22 @@ function createCncControlPanelTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#111827';
     ctx.font = 'bold 9px sans-serif';
     ctx.fillText('PRECAUCION · ALTA RPM', 324, 326);
+    ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
 function createNameplateTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 1024;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    ctx.save();
+    ctx.scale(2, 2);
     ctx.fillStyle = '#1b2028';
     ctx.fillRect(0, 0, 512, 128);
     ctx.fillStyle = '#c81e24';
@@ -250,10 +257,11 @@ function createNameplateTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '600 22px monospace';
     ctx.fillText('TORNO CNC · BMT-12 · 35°', 134, 102);
+    ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 

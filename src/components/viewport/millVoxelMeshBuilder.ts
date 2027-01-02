@@ -173,5 +173,30 @@ export function buildVoxelSurfaceNetsGeometry(
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+
+  // Assign triplanar-dominant UVs so procedural milled-metal bump/roughness maps render cleanly on every 5X face
+  const posAttr = geo.attributes.position as THREE.BufferAttribute;
+  const normAttr = geo.attributes.normal as THREE.BufferAttribute;
+  const uvArr = new Float32Array(posAttr.count * 2);
+  const uvScale = 1 / 38;
+  for (let i = 0; i < posAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const py = posAttr.getY(i);
+    const pz = posAttr.getZ(i);
+    const anx = Math.abs(normAttr.getX(i));
+    const any = Math.abs(normAttr.getY(i));
+    const anz = Math.abs(normAttr.getZ(i));
+    if (any >= anx && any >= anz) {
+      uvArr[i * 2] = px * uvScale;
+      uvArr[i * 2 + 1] = pz * uvScale;
+    } else if (anx >= anz) {
+      uvArr[i * 2] = pz * uvScale;
+      uvArr[i * 2 + 1] = py * uvScale;
+    } else {
+      uvArr[i * 2] = px * uvScale;
+      uvArr[i * 2 + 1] = py * uvScale;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
   return geo;
 }

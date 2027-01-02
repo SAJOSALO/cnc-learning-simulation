@@ -473,10 +473,13 @@ function buildBmtAxialDrill(
   fluteGeo.computeVertexNormals();
   fluteGeo.computeBoundingSphere();
 
-  const fluteMat = new THREE.MeshStandardMaterial({
+  const fluteMat = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.23,
-    metalness: 0.89,
+    roughness: 0.14,
+    metalness: 0.96,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.5,
   });
   const drillBody = new THREE.Mesh(fluteGeo, fluteMat);
   drillBody.castShadow = true;
@@ -603,21 +606,21 @@ function buildBmtAxialBoringBar(
   const headX = Math.max(1.5, geom2d.holeCenter.x);
   const barZ = -builtIns.thickness * 0.46;
 
-  // Contoured forged pocket head fairing seamlessly into flatted bar
+  // Contoured forged pocket head fairing seamlessly from cutting pocket (headX, neckY, barZ) to centered bar (0, 0)
   const pocketShape = new THREE.Shape();
-  pocketShape.moveTo(headX - 1.2, neckY + barR * 0.62);
-  pocketShape.lineTo(headX + 8.5, neckY + barR * 0.78);
-  pocketShape.lineTo(headX + 8.5, neckY - barR * 0.85);
+  pocketShape.moveTo(headX - 1.2, neckY + barR * 0.58);
+  pocketShape.lineTo(headX + 8.8, barR * 0.85);
+  pocketShape.lineTo(headX + 8.8, -barR * 0.85);
   pocketShape.lineTo(headX - 0.5, neckY - barR * 0.72);
-  pocketShape.quadraticCurveTo(headX - 2.4, neckY - 0.2, headX - 1.2, neckY + barR * 0.62);
+  pocketShape.quadraticCurveTo(headX - 2.4, neckY - 0.2, headX - 1.2, neckY + barR * 0.58);
   const pocketGeo = new THREE.ExtrudeGeometry(pocketShape, {
-    depth: builtIns.thickness + 3.4,
+    depth: builtIns.thickness + barR * 0.9,
     bevelEnabled: true,
     bevelSize: 0.35,
     bevelThickness: 0.35,
     bevelSegments: 2,
   });
-  pocketGeo.translate(0, 0, barZ - (builtIns.thickness + 3.4) * 0.5);
+  pocketGeo.translate(0, 0, -barR * 0.55);
   const pocketHead = new THREE.Mesh(pocketGeo, shankMat);
   pocketHead.castShadow = true;
   g.add(pocketHead);
@@ -634,7 +637,7 @@ function buildBmtAxialBoringBar(
   g.add(coolantRim);
 
   // Custom flatted cylindrical boring bar (top & bottom clamping flats at ±0.82 * barR)
-  // with crisp laser-etched depth graduation rings (`10–50 mm`)
+  // centered strictly on (y=0, z=0) so it seats concentrically inside the axial BMT boss!
   const barStart = headX + 6.5;
   const barEnd = 70;
   const barLen = barEnd - barStart;
@@ -686,18 +689,20 @@ function buildBmtAxialBoringBar(
   barGeo.computeVertexNormals();
 
   const scaleTex = createBoringBarScaleTexture();
-  const barMat = new THREE.MeshStandardMaterial({
+  const barMat = new THREE.MeshPhysicalMaterial({
     map: scaleTex,
-    roughness: 0.28,
-    metalness: 0.85,
+    roughness: 0.2,
+    metalness: 0.9,
+    clearcoat: 0.16,
+    envMapIntensity: 1.4,
   });
   const barMesh = new THREE.Mesh(barGeo, barMat);
-  barMesh.position.set(0, neckY - barR * 0.14, barZ);
+  barMesh.position.set(0, 0, 0);
   barMesh.castShadow = true;
   barMesh.receiveShadow = true;
   g.add(barMesh);
 
-  // Split-clamp cylindrical BMT boring sleeve (X ∈ [54, 70]) with longitudinal gap & 3 side grub screws
+  // Split-clamp cylindrical BMT boring sleeve (X ∈ [54, 70]) concentric on (y=0, z=0)
   const sleeveShape = new THREE.Shape();
   const slOutR = barR + 4.8;
   const slInR = barR + 0.15;
@@ -714,7 +719,7 @@ function buildBmtAxialBoringBar(
     bevelSegments: 2,
   });
   sleeveGeo.rotateY(Math.PI / 2);
-  sleeveGeo.translate(54, neckY - barR * 0.14, barZ);
+  sleeveGeo.translate(54, 0, 0);
   const sleeve = new THREE.Mesh(sleeveGeo, steelMat);
   sleeve.castShadow = true;
   g.add(sleeve);
@@ -722,11 +727,10 @@ function buildBmtAxialBoringBar(
   // 3 side Allen set screws along the front (+Z) side of the boring bar sleeve
   for (const sx of [57.5, 62.0, 66.5]) {
     const grub = buildSocketBolt(1.35, shankMat, recessMat);
-    grub.position.set(sx, neckY - barR * 0.14, barZ + slOutR + 0.25);
+    grub.position.set(sx, 0, slOutR + 0.25);
     g.add(grub);
   }
 
-  // Bar length helper kept cleanly typed
   void barLen;
 
   return g;
@@ -740,31 +744,49 @@ export function buildCrispToolMesh(slot: TurretSlot | undefined): THREE.Group {
   const g = new THREE.Group();
 
   const steelBump = createMicroGroundSteelBump();
-  const shankMat = new THREE.MeshStandardMaterial({
-    color: '#1b222c',
-    roughness: 0.34,
-    metalness: 0.84,
+  const shankMat = new THREE.MeshPhysicalMaterial({
+    color: '#18202a',
+    roughness: 0.28,
+    metalness: 0.88,
+    envMapIntensity: 1.25,
     bumpMap: steelBump,
     bumpScale: 0.08,
   });
-  const shimMat = new THREE.MeshStandardMaterial({ color: '#111824', roughness: 0.46, metalness: 0.72 });
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: '#d2dce8',
-    roughness: 0.19,
-    metalness: 0.94,
+  const shimMat = new THREE.MeshStandardMaterial({ color: '#111824', roughness: 0.42, metalness: 0.78 });
+  const steelMat = new THREE.MeshPhysicalMaterial({
+    color: '#e0e8f2',
+    roughness: 0.12,
+    metalness: 0.97,
+    clearcoat: 0.2,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.5,
+    bumpMap: steelBump,
+    bumpScale: 0.03,
+  });
+  const satinSteelMat = new THREE.MeshPhysicalMaterial({
+    color: '#aeb9c7',
+    roughness: 0.2,
+    metalness: 0.92,
+    clearcoat: 0.14,
+    envMapIntensity: 1.4,
     bumpMap: steelBump,
     bumpScale: 0.04,
   });
-  const satinSteelMat = new THREE.MeshStandardMaterial({
-    color: '#96a3b3',
-    roughness: 0.3,
-    metalness: 0.87,
-    bumpMap: steelBump,
-    bumpScale: 0.05,
-  });
   const recessMat = new THREE.MeshStandardMaterial({ color: '#090d14', roughness: 0.7, metalness: 0.35 });
-  const insertMat = new THREE.MeshStandardMaterial({ color: '#d4a94b', roughness: 0.17, metalness: 0.93 });
-  const chipbreakerMat = new THREE.MeshStandardMaterial({ color: '#8f6c24', roughness: 0.38, metalness: 0.78 });
+  const insertMat = new THREE.MeshPhysicalMaterial({
+    color: '#ebb63a',
+    roughness: 0.12,
+    metalness: 0.96,
+    clearcoat: 0.24,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 1.6,
+  });
+  const chipbreakerMat = new THREE.MeshPhysicalMaterial({
+    color: '#9c7524',
+    roughness: 0.28,
+    metalness: 0.86,
+    envMapIntensity: 1.35,
+  });
 
   if (!slot || slot.kind === 'iso-assembly') {
     const insSpec = resolveInsertById(slot?.insertId) ?? resolveInsertById('ins-cnmg-120408')!;
@@ -1046,23 +1068,22 @@ export function buildCrispToolMesh(slot: TurretSlot | undefined): THREE.Group {
   screw.position.set(0, cy, triThickness * 0.5 + 0.42);
   g.add(screw);
 
-  // Contoured triangular pocket holder body strictly BEHIND anvil shim (Z ∈ [-22.25, -3.45])
+  // Contoured holder body strictly BEHIND anvil shim (clamped cleanly inside radial BMT block)
   const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-7.6, 12.2);
-  bodyShape.lineTo(13.8, 12.2);
-  bodyShape.lineTo(13.8, 54);
-  bodyShape.lineTo(-6.2, 54);
-  bodyShape.lineTo(-6.2, 19.5);
+  bodyShape.moveTo(-1.0, 12.2);
+  bodyShape.lineTo(19.0, 12.2);
+  bodyShape.lineTo(19.0, 54);
+  bodyShape.lineTo(-1.0, 54);
   bodyShape.closePath();
 
   const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 18,
+    depth: 17,
     bevelEnabled: true,
     bevelSize: 0.4,
     bevelThickness: 0.4,
     bevelSegments: 2,
   });
-  bodyGeo.translate(0, 0, -triThickness * 0.5 - 2.1 - 18);
+  bodyGeo.translate(0, 0, -triThickness * 0.5 - 2.1 - 14.9);
   const bodyMesh = new THREE.Mesh(bodyGeo, shankMat);
   bodyMesh.castShadow = true;
   g.add(bodyMesh);
@@ -1101,25 +1122,31 @@ export function buildBmtStationAssembly(slot: TurretSlot | undefined): THREE.Gro
   const grp = new THREE.Group();
   const discR = BMT_TURRET_SPEC.discRadiusMm;
 
-  const anodizedMat = new THREE.MeshStandardMaterial({
-    color: '#1b2028',
-    roughness: 0.42,
-    metalness: 0.62,
+  const anodizedMat = new THREE.MeshPhysicalMaterial({
+    color: '#2c3544',
+    roughness: 0.30,
+    metalness: 0.80,
+    clearcoat: 0.14,
+    envMapIntensity: 1.3,
   });
   const plateMat = new THREE.MeshStandardMaterial({
     color: '#475569',
     roughness: 0.34,
     metalness: 0.84,
   });
-  const boltMat = new THREE.MeshStandardMaterial({
-    color: '#cbd5e1',
-    roughness: 0.2,
-    metalness: 0.92,
+  const boltMat = new THREE.MeshPhysicalMaterial({
+    color: '#dce4ee',
+    roughness: 0.14,
+    metalness: 0.94,
+    clearcoat: 0.18,
+    envMapIntensity: 1.5,
   });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: '#c8a24a',
-    roughness: 0.26,
-    metalness: 0.88,
+  const brassMat = new THREE.MeshPhysicalMaterial({
+    color: '#d4ac4e',
+    roughness: 0.18,
+    metalness: 0.92,
+    clearcoat: 0.16,
+    envMapIntensity: 1.45,
   });
   const recessMat = new THREE.MeshStandardMaterial({
     color: '#090d14',

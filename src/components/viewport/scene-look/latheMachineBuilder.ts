@@ -35,6 +35,7 @@ export interface LatheMachineRig {
   setCabinetVisible(visible: boolean): void;
   setDoorOpen(open: boolean): void;
   setCutawayMode(cutaway: boolean): void;
+  setShowToolTipMarker?(visible: boolean): void;
   update(dt: number): void;
   dispose(): void;
 }
@@ -209,20 +210,25 @@ export function createLatheMachineRig(
     roughness: 0.42,
     metalness: 0.62,
   });
-  const brightSteelMat = new THREE.MeshStandardMaterial({
-    color: '#d8e0ea',
-    roughness: 0.2,
-    metalness: 0.94,
-  });
-  const chromeMat = new THREE.MeshStandardMaterial({
-    color: '#e5ebf2',
-    roughness: 0.12,
+  const brightSteelMat = new THREE.MeshPhysicalMaterial({
+    color: '#e0e7f0',
+    roughness: 0.14,
     metalness: 0.96,
+    clearcoat: 0.18,
+    envMapIntensity: 1.45,
   });
-  const darkSteelMat = new THREE.MeshStandardMaterial({
-    color: '#3f4b5c',
-    roughness: 0.3,
-    metalness: 0.86,
+  const chromeMat = new THREE.MeshPhysicalMaterial({
+    color: '#eef3f8',
+    roughness: 0.08,
+    metalness: 0.98,
+    clearcoat: 0.24,
+    envMapIntensity: 1.55,
+  });
+  const darkSteelMat = new THREE.MeshPhysicalMaterial({
+    color: '#3e4c5e',
+    roughness: 0.26,
+    metalness: 0.88,
+    envMapIntensity: 1.32,
   });
   const accentBlueMat = new THREE.MeshStandardMaterial({
     color: '#2563eb',
@@ -392,19 +398,34 @@ export function createLatheMachineRig(
   const jawGroup = new THREE.Group();
   chuckGroup.add(jawGroup);
 
-  // --- 3. Parked Left Tool-Setter Probe Arm ---
+  // --- 3. Parked Left Tool-Setter Probe Arm (bolted flush onto left bulkhead at local X=0) ---
   const probeGroup = new THREE.Group();
   probeGroup.name = 'lathe-tool-setter-probe';
   root.add(probeGroup);
 
+  const probePlate = new THREE.Mesh(new THREE.BoxGeometry(10, 56, 56), darkSteelMat);
+  probePlate.position.set(5, -78, 82);
+  probePlate.castShadow = true;
+  probePlate.receiveShadow = true;
+  probeGroup.add(probePlate);
+
+  for (const dy of [-20, 20]) {
+    for (const dz of [-20, 20]) {
+      const pBolt = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 4, 6), brightSteelMat);
+      pBolt.rotation.z = Math.PI / 2;
+      pBolt.position.set(11.5, -78 + dy, 82 + dz);
+      probeGroup.add(pBolt);
+    }
+  }
+
   const probeBaseCyl = new THREE.Mesh(new THREE.CylinderGeometry(20, 22, 46, 20), castIronTexturedMat);
   probeBaseCyl.rotation.z = Math.PI / 2;
-  probeBaseCyl.position.set(16, -78, 82);
+  probeBaseCyl.position.set(18, -78, 82);
   probeBaseCyl.castShadow = true;
   probeGroup.add(probeBaseCyl);
 
   const probeCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(24, -76, 82),
+    new THREE.Vector3(26, -76, 82),
     new THREE.Vector3(20, -32, 92),
     new THREE.Vector3(18, 22, 92),
     new THREE.Vector3(20, 62, 64),
@@ -543,6 +564,29 @@ export function createLatheMachineRig(
   adapterRing.castShadow = true;
   gearboxGroup.add(adapterRing);
 
+  // Rear BMT indexer servo drive motor bolted onto the +X face of the gearbox housing
+  const gbRearX = discW / 2 + BMT_TURRET_SPEC.gearboxLengthMm;
+  const indexerFlangeGeo = new THREE.CylinderGeometry(32, 34, 8, 24);
+  indexerFlangeGeo.rotateZ(Math.PI / 2);
+  const indexerFlange = new THREE.Mesh(indexerFlangeGeo, darkSteelMat);
+  indexerFlange.position.set(gbRearX + 4, 0, 0);
+  indexerFlange.castShadow = true;
+  gearboxGroup.add(indexerFlange);
+
+  const indexerMotorGeo = new THREE.CylinderGeometry(25, 25, 34, 24);
+  indexerMotorGeo.rotateZ(Math.PI / 2);
+  const indexerMotor = new THREE.Mesh(indexerMotorGeo, darkSlateMat);
+  indexerMotor.position.set(gbRearX + 22, 0, 0);
+  indexerMotor.castShadow = true;
+  gearboxGroup.add(indexerMotor);
+
+  const indexerCapGeo = new THREE.CylinderGeometry(23, 24, 9, 24);
+  indexerCapGeo.rotateZ(Math.PI / 2);
+  const indexerCap = new THREE.Mesh(indexerCapGeo, accentRedMat);
+  indexerCap.position.set(gbRearX + 41, 0, 0);
+  indexerCap.castShadow = true;
+  gearboxGroup.add(indexerCap);
+
   turretCarriage.add(gearboxGroup);
 
   // Rotating 12-station bright machined steel BMT disc (centered at (0, 0, 0))
@@ -647,6 +691,14 @@ export function createLatheMachineRig(
   tsBody.receiveShadow = true;
   tailstockGroup.add(tsBody);
 
+  // Symmetric cylindrical cast-iron barrel housing bridging seamlessly into tsBody (eliminates rear sleeve overhang)
+  const tsBarrel = new THREE.Mesh(new THREE.CylinderGeometry(31, 31, 94, 28), castIronTexturedMat);
+  tsBarrel.rotation.z = Math.PI / 2;
+  tsBarrel.position.set(81, 0, 0);
+  tsBarrel.castShadow = true;
+  tsBarrel.receiveShadow = true;
+  tailstockGroup.add(tsBarrel);
+
   // Coaxial machined steel quill sleeve & 60° live center strictly on (Y=0, Z=0), tip at local X=0
   const tsSleeve = new THREE.Mesh(new THREE.CylinderGeometry(20, 26, 48, 28), brightSteelMat);
   tsSleeve.rotation.z = Math.PI / 2;
@@ -665,6 +717,23 @@ export function createLatheMachineRig(
   tsPoint.position.set(8, 0, 0);
   tsPoint.castShadow = true;
   tailstockGroup.add(tsPoint);
+
+  // Handwheel shaft, hub, crossed spokes, and rim anchored into barrel rear face
+  const wheelShaft = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 14, 14), chromeMat);
+  wheelShaft.rotation.z = Math.PI / 2;
+  wheelShaft.position.set(129, 0, 0);
+  tailstockGroup.add(wheelShaft);
+
+  const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 6, 16), darkSteelMat);
+  wheelHub.rotation.z = Math.PI / 2;
+  wheelHub.position.set(134, 0, 0);
+  tailstockGroup.add(wheelHub);
+
+  const spokeV = new THREE.Mesh(new THREE.BoxGeometry(3.2, 38, 4.2), darkSteelMat);
+  spokeV.position.set(134, 0, 0);
+  const spokeH = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.2, 38), darkSteelMat);
+  spokeH.position.set(134, 0, 0);
+  tailstockGroup.add(spokeV, spokeH);
 
   const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(20, 2.8, 10, 28), darkSteelMat);
   wheelRim.rotation.y = Math.PI / 2;
@@ -966,6 +1035,9 @@ export function createLatheMachineRig(
     setCabinetVisible: (v) => cabinet.setCabinetVisible(v),
     setDoorOpen: (open) => cabinet.setDoorOpen(open),
     setCutawayMode: (cutaway) => cabinet.setCutawayMode(cutaway),
+    setShowToolTipMarker: (visible) => {
+      toolTipMarker.visible = visible;
+    },
     update,
     dispose() {
       cabinet.dispose();

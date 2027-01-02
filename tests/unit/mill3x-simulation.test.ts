@@ -134,4 +134,28 @@ describe('Haas VF-2 3-Axis Milling Headless Core', () => {
     expect(evaluateMill3xEnclosureBounds(vf2, stock, 60, 40, -10).inside).toBe(true);
     expect(evaluateMill3xEnclosureBounds(vf2, stock, 300, 0, 25).inside).toBe(false);
   });
+
+  it('guarantees every DEFAULT_MILL_TOOLS entry has CAT40/ER32 gauge clearance (OAL > APMX + 24)', () => {
+    for (const tool of DEFAULT_MILL_TOOLS) {
+      expect(tool.OAL, `${tool.id} OAL clearance`).toBeGreaterThan(tool.APMX + 24);
+    }
+  });
+
+  it('runs a high-resolution 0.45 mm cellSizeMm VF-2 smoke test with zero collisions', () => {
+    const ex = MILL_3X_EXERCISES[0];
+    const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
+    const ctrl = new Mill3AxisSimulationController({
+      gcode: ex.gcode,
+      machine: vf2,
+      stock: ex.stock,
+      material: mat,
+      tools: DEFAULT_MILL_TOOLS,
+      cellSizeMm: 0.45,
+    });
+    expect(ctrl.hasParseErrors).toBe(false);
+    ctrl.seekToTime(ctrl.plan.totalDurationSec);
+    const analytics = ctrl.getAnalytics();
+    expect(analytics.collisionCount).toBe(0);
+    expect(analytics.removedVolumeCm3).toBeGreaterThan(5);
+  });
 });

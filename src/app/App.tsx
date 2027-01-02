@@ -161,7 +161,7 @@ export function App() {
   const [focusedFormulaId, setFocusedFormulaId] = useState<string | null>(null);
 
   const [interactionTool, setInteractionTool] = useState<ViewportInteractionTool>('orbit');
-  const [quality, setQuality] = useState<RenderQualityPreset>('balanced');
+  const [quality, setQuality] = useState<RenderQualityPreset>('studio');
   const [sectionEnabled, setSectionEnabled] = useState(false);
   const [tailstockMode, setTailstockMode] = useState<TailstockMode>('auto');
   const [autoCamera, setAutoCamera] = useState(false);

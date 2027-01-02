@@ -56,7 +56,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             stock,
             material,
             tools: millTools,
-            voxelSizeMm: 1.7,
+            voxelSizeMm: 1.1,
             checkpointInterval: 8,
           });
         } else if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
@@ -66,7 +66,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             stock,
             material,
             tools: millTools,
-            cellSizeMm: 0.9,
+            cellSizeMm: 0.45,
             checkpointInterval: 8,
           });
         } else if (stock.kind === 'cylinder') {
@@ -76,7 +76,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             stock,
             material,
             turretSlots: turretSlots ?? [],
-            profileDzMm: 0.15,
+            profileDzMm: 0.10,
             checkpointInterval: 8,
           });
         } else {

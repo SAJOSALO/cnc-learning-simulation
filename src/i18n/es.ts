@@ -95,6 +95,7 @@ export const es = {
     cut: 'Corte',
     front: 'Frontal',
     top: 'Superior',
+    rear: 'Posterior',
   },
   timeline: {
     play: 'Reproducir',

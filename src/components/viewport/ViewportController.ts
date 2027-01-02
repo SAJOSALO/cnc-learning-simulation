@@ -24,6 +24,7 @@ import { createInfiniteCadGrid } from './scene-look/infiniteGrid';
 import { createLatheMachineRig, type LatheMachineRig } from './scene-look/latheMachineBuilder';
 import { createMill3xMachineRig, type Mill3xMachineRig } from './scene-look/mill3xMachineBuilder';
 import { createMill5xMachineRig, type Mill5xMachineRig } from './scene-look/mill5xMachineBuilder';
+import { createMillingMaterialSet, type MillingMaterialSet } from './scene-look/millingMaterial';
 import {
   QUALITY_CONFIGS,
   setupStudioEnvironment,
@@ -34,7 +35,7 @@ import { createTurningMaterialSet, type TurningMaterialSet } from './scene-look/
 import { createToolpathOverlay, type ToolpathOverlayHandle } from './toolpathOverlay';
 import { buildWorkpieceGeometry } from './workpieceMeshBuilder';
 
-export type QuickCameraView = 'general' | 'cut' | 'front' | 'top';
+export type QuickCameraView = 'general' | 'cut' | 'front' | 'top' | 'rear';
 export type ViewportInteractionTool = 'select' | 'orbit' | 'pan';
 
 export interface ViewportHudState {
@@ -87,7 +88,7 @@ export class ViewportController {
   private readonly env: StudioEnvironmentHandle;
   private readonly grid: THREE.Mesh;
   private readonly materialSet: TurningMaterialSet;
-  private readonly millWorkpieceMaterial: THREE.MeshStandardMaterial;
+  private readonly millMaterialSet: MillingMaterialSet;
   private readonly toolpathOverlay: ToolpathOverlayHandle;
   private readonly chipSystem: ChipParticleSystemHandle;
   private readonly coolantSystem: CoolantStreamHandle;
@@ -99,7 +100,7 @@ export class ViewportController {
   private mill3xRig: Mill3xMachineRig | null = null;
   private mill5xRig: Mill5xMachineRig | null = null;
   private workpieceMesh: THREE.Mesh | null = null;
-  private rawGhostMesh: THREE.Mesh | null = null;
+  private rawGhostMesh: THREE.LineSegments | null = null;
   private lastPayload: WorkpieceRenderPayload | null = null;
   private currentMaterial: MaterialISO;
   private currentMachine: MachineProfile;
@@ -112,6 +113,8 @@ export class ViewportController {
   private rafId = 0;
   private lastFrameTime = performance.now();
   private lastHudEmit = 0;
+  private dirtyUntilMs = 0;
+  private lastShadowUpdateMs = 0;
   private spindleAngle = 0;
   private spindleRpm = 0;
   private spindleActive = false;
@@ -122,6 +125,7 @@ export class ViewportController {
   private showCabinet = true;
   private showDoorOpen = true;
   private showChips = true;
+  private isTopView = false;
   private tailstockMode: TailstockMode = 'auto';
   private autoCamera = false;
   private sectionEnabled = false;
@@ -167,25 +171,21 @@ export class ViewportController {
 
     this.renderer.setSize(width, height, false);
     this.env = setupStudioEnvironment(this.scene, this.renderer, options.quality);
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
     this.controls.minDistance = 24;
     this.controls.maxDistance = 2500;
+    this.controls.addEventListener('change', () => this.markDirty(700, false));
 
     this.grid = createInfiniteCadGrid(-362);
     this.scene.add(this.grid);
 
     this.materialSet = createTurningMaterialSet();
-    this.millWorkpieceMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      metalness: 0.84,
-      roughness: 0.34,
-      side: THREE.FrontSide,
-      clipShadows: true,
-    });
+    this.millMaterialSet = createMillingMaterialSet();
 
     this.coolantSystem = createCoolantStreamSystem();
     this.scene.add(this.coolantSystem.group);
@@ -202,7 +202,15 @@ export class ViewportController {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
+    this.markDirty(1400, true);
     this.startLoop();
+  }
+
+  private markDirty(durationMs = 1100, updateShadow = true): void {
+    this.dirtyUntilMs = Math.max(this.dirtyUntilMs, performance.now() + durationMs);
+    if (updateShadow) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   private getActiveMountParent(): THREE.Object3D {
@@ -312,6 +320,7 @@ export class ViewportController {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.markDirty(500, false);
   }
 
   private computeTipWorld(xMm: number, yMm: number, zMm: number): THREE.Vector3 {
@@ -348,6 +357,7 @@ export class ViewportController {
       }
       this.mountRigForMachine(machine, stock);
       this.setQuickView('general');
+      this.markDirty(1400, true);
       return;
     }
 
@@ -368,6 +378,7 @@ export class ViewportController {
     if (this.lastPayload) {
       this.setWorkpiecePayload(this.lastPayload);
     }
+    this.markDirty(1400, true);
   }
 
   private rebuildRawGhost(stock: StockSpec): void {
@@ -378,25 +389,33 @@ export class ViewportController {
       this.rawGhostMesh = null;
     }
 
-    let geo: THREE.BufferGeometry;
+    let baseGeo: THREE.BufferGeometry;
     if (stock.kind === 'block') {
-      geo = new THREE.BoxGeometry(stock.width, stock.height, stock.depth);
-      geo.translate(0, -stock.height / 2, 0);
+      baseGeo = new THREE.BoxGeometry(stock.width + 0.3, stock.height + 0.3, stock.depth + 0.3);
+      baseGeo.translate(0, -stock.height / 2, 0);
     } else {
-      geo = new THREE.CylinderGeometry(stock.diameter / 2, stock.diameter / 2, stock.length, 40, 1, true);
-      geo.rotateZ(Math.PI / 2);
+      baseGeo = new THREE.CylinderGeometry(
+        stock.diameter / 2 + 0.15,
+        stock.diameter / 2 + 0.15,
+        stock.length + 0.15,
+        48,
+        1,
+        false,
+      );
+      baseGeo.rotateZ(Math.PI / 2);
       const centerZ = stock.endAllowance - stock.length / 2;
-      geo.translate(centerZ, 0, 0);
+      baseGeo.translate(centerZ, 0, 0);
     }
+    const edgesGeo = new THREE.EdgesGeometry(baseGeo, 35);
+    baseGeo.dispose();
 
-    const mat = new THREE.MeshBasicMaterial({
-      color: '#64748b',
-      wireframe: true,
+    const mat = new THREE.LineBasicMaterial({
+      color: '#94a3b8',
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.22,
       depthWrite: false,
     });
-    this.rawGhostMesh = new THREE.Mesh(geo, mat);
+    this.rawGhostMesh = new THREE.LineSegments(edgesGeo, mat);
     this.rawGhostMesh.visible = this.showStock;
     this.getActiveMountParent().add(this.rawGhostMesh);
   }
@@ -415,10 +434,10 @@ export class ViewportController {
       targetMat = this.materialSet.workpieceMaterial;
     } else if (payload.kind === 'heightfield-chunks') {
       geo = buildMillHeightfieldGeometry(payload, this.currentMaterial);
-      targetMat = this.millWorkpieceMaterial;
+      targetMat = this.millMaterialSet.workpieceMaterial;
     } else {
       geo = buildVoxelSurfaceNetsGeometry(payload, this.currentMaterial);
-      targetMat = this.millWorkpieceMaterial;
+      targetMat = this.millMaterialSet.workpieceMaterial;
     }
 
     if (!this.workpieceMesh) {
@@ -442,14 +461,17 @@ export class ViewportController {
       this.workpieceMesh.rotation.set(0, 0, 0);
     }
     this.workpieceMesh.visible = this.showMaterialRemoval;
+    this.markDirty(900, true);
   }
 
   setToolpaths(segments: readonly MotionSegment[]): void {
     this.toolpathOverlay.updatePaths(segments, this.currentMachine.turretSide ?? 'rear', this.currentMachine.kind);
+    this.markDirty(400, false);
   }
 
   setCollisions(collisions: readonly CollisionEvent[]): void {
     this.toolpathOverlay.updateCollisions(collisions, this.currentMachine.turretSide ?? 'rear', this.currentMachine.kind);
+    this.markDirty(400, false);
   }
 
   setToolState(state: ViewportToolMotionState): void {
@@ -478,6 +500,7 @@ export class ViewportController {
       const autoRetract = shouldAutoRetractTailstock(this.currentStock, state.activeToolRole);
       this.latheRig.setTailstockTarget(!autoRetract, this.tailstockMode);
     }
+    this.markDirty(1200, true);
   }
 
   setTailstockMode(mode: TailstockMode): void {
@@ -486,6 +509,7 @@ export class ViewportController {
       const autoRetract = shouldAutoRetractTailstock(this.currentStock, this.lastToolState.activeToolRole);
       this.latheRig.setTailstockTarget(!autoRetract, mode);
     }
+    this.markDirty(1400, true);
   }
 
   setQuality(preset: RenderQualityPreset): void {
@@ -495,6 +519,7 @@ export class ViewportController {
     if (this.lastPayload) {
       this.setWorkpiecePayload(this.lastPayload);
     }
+    this.markDirty(600, true);
   }
 
   setInteractionTool(tool: ViewportInteractionTool): void {
@@ -505,12 +530,12 @@ export class ViewportController {
     this.sectionEnabled = enabled;
     const planes = enabled ? [this.sectionPlane] : [];
     this.materialSet.setClippingPlanes(planes);
-    this.millWorkpieceMaterial.clippingPlanes = planes;
-    this.millWorkpieceMaterial.needsUpdate = true;
+    this.millMaterialSet.setClippingPlanes(planes);
     if (this.latheRig) {
       this.latheRig.chuckGroup.rotation.x = enabled ? 0 : this.spindleAngle;
       if (this.workpieceMesh) this.workpieceMesh.rotation.x = enabled ? 0 : this.spindleAngle;
     }
+    this.markDirty(600, true);
   }
 
   setVisibility(flags: {
@@ -527,7 +552,10 @@ export class ViewportController {
       this.showStock = flags.stock;
       if (this.rawGhostMesh) this.rawGhostMesh.visible = flags.stock;
     }
-    if (flags.toolpaths !== undefined) this.toolpathOverlay.setShowPaths(flags.toolpaths);
+    if (flags.toolpaths !== undefined) {
+      this.toolpathOverlay.setShowPaths(flags.toolpaths);
+      this.latheRig?.setShowToolTipMarker?.(flags.toolpaths);
+    }
     if (flags.materialRemoval !== undefined) {
       this.showMaterialRemoval = flags.materialRemoval;
       if (this.workpieceMesh) this.workpieceMesh.visible = flags.materialRemoval;
@@ -555,19 +583,29 @@ export class ViewportController {
       this.showChips = flags.chips;
       if (!flags.chips) this.chipSystem.reset();
     }
+    this.markDirty(1200, true);
   }
 
   setAutoCamera(enabled: boolean): void {
     this.autoCamera = enabled;
+    this.markDirty(600, false);
   }
 
   setQuickView(view: QuickCameraView): void {
+    this.isTopView = view === 'top';
+
     if (this.currentMachine.kind === 'mill-5-axis' && this.mill5xRig) {
       switch (view) {
         case 'general':
           this.mill5xRig.setCutawayMode(false);
           this.mill5xRig.setHeadVisibleForTopView(true);
-          this.camera.position.set(600, 260, 1140);
+          this.camera.position.set(690, 295, 1300);
+          this.controls.target.set(0, -15, -20);
+          break;
+        case 'rear':
+          this.mill5xRig.setCutawayMode(false);
+          this.mill5xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(-420, 240, -1160);
           this.controls.target.set(0, -20, -20);
           break;
         case 'cut':
@@ -590,6 +628,7 @@ export class ViewportController {
           break;
       }
       this.controls.update();
+      this.markDirty(900, true);
       return;
     }
 
@@ -598,7 +637,13 @@ export class ViewportController {
         case 'general':
           this.mill3xRig.setCutawayMode(false);
           this.mill3xRig.setHeadVisibleForTopView(true);
-          this.camera.position.set(560, 260, 1080);
+          this.camera.position.set(650, 295, 1250);
+          this.controls.target.set(0, -15, -40);
+          break;
+        case 'rear':
+          this.mill3xRig.setCutawayMode(false);
+          this.mill3xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(-420, 240, -1120);
           this.controls.target.set(0, -20, -40);
           break;
         case 'cut':
@@ -621,6 +666,7 @@ export class ViewportController {
           break;
       }
       this.controls.update();
+      this.markDirty(900, true);
       return;
     }
 
@@ -628,7 +674,12 @@ export class ViewportController {
       switch (view) {
         case 'general':
           this.latheRig.setCutawayMode(false);
-          this.camera.position.set(420, 175, 1180);
+          this.camera.position.set(475, 200, 1340);
+          this.controls.target.set(-45, -45, -50);
+          break;
+        case 'rear':
+          this.latheRig.setCutawayMode(false);
+          this.camera.position.set(-380, 200, -1180);
           this.controls.target.set(-45, -55, -50);
           break;
         case 'cut':
@@ -649,6 +700,7 @@ export class ViewportController {
       }
     }
     this.controls.update();
+    this.markDirty(900, true);
   }
 
   fitView(): void {
@@ -662,6 +714,17 @@ export class ViewportController {
 
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
       this.lastFrameTime = now;
+
+      this.controls.update();
+      const continuousAnim =
+        this.spindleActive || this.coolantActive || this.lastToolState.isCutting || this.autoCamera;
+      if (!continuousAnim && now > this.dirtyUntilMs) {
+        return;
+      }
+      if (continuousAnim && now - this.lastShadowUpdateMs > 160) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.lastShadowUpdateMs = now;
+      }
 
       if (this.spindleActive) {
         const visualRadPerSec = Math.min(18, (this.spindleRpm / 140) * Math.PI * 0.45);
@@ -694,10 +757,14 @@ export class ViewportController {
           ? this.mill3xRig.getTrayFloorY()
           : (this.mill5xRig?.getTrayFloorY() ?? -215);
 
+      const showCoolantNow =
+        this.coolantActive &&
+        activeVisible &&
+        !(this.isTopView && this.currentMachine.kind !== 'lathe');
       if (nozzles) {
         this.coolantSystem.update(
           dt,
-          this.coolantActive && activeVisible,
+          showCoolantNow,
           nozzles,
           this.tipWorld,
           this.spindleActive,
@@ -731,9 +798,9 @@ export class ViewportController {
             ? new THREE.Vector3(this.tipWorld.x - 10, this.tipWorld.y * 0.35 + 8, this.tipWorld.z * 0.35)
             : new THREE.Vector3(this.tipWorld.x * 0.3, this.tipWorld.y * 0.3, this.tipWorld.z * 0.3);
         this.controls.target.lerp(target, Math.min(1, dt * 3.0));
+        this.controls.update();
       }
 
-      this.controls.update();
       this.renderer.render(this.scene, this.camera);
 
       if (this.onHudUpdate && now - this.lastHudEmit > 50) {
@@ -781,7 +848,7 @@ export class ViewportController {
     this.grid.geometry.dispose();
     (this.grid.material as THREE.Material).dispose();
     this.materialSet.dispose();
-    this.millWorkpieceMaterial.dispose();
+    this.millMaterialSet.dispose();
     this.disposeActiveRigs();
     this.coolantSystem.dispose();
     this.chipSystem.dispose();

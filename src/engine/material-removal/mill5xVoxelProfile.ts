@@ -49,11 +49,11 @@ export class Mill5AxisVoxelProfile implements MaterialRemovalEngine<VoxelChunksP
   private removedVolumeMm3 = 0;
   private revision = 0;
 
-  constructor(stock: BlockStockSpec, voxelSizeMm = 1.6) {
+  constructor(stock: BlockStockSpec, voxelSizeMm = 1.1) {
     this.widthMm = stock.width;
     this.depthMm = stock.depth;
     this.heightMm = stock.height;
-    this.voxelSizeMm = Math.max(1.0, voxelSizeMm);
+    this.voxelSizeMm = Math.max(0.75, voxelSizeMm);
 
     const pad = this.voxelSizeMm * 2;
     this.originX = -stock.width / 2 - pad;

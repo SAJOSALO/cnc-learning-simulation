@@ -126,4 +126,22 @@ describe('Haas UMC-750 5-Axis A/C Trunnion Headless Core', () => {
     expect(evaluateMill5xEnclosureBounds(umc750, st, 0, 20, 20, (35 * Math.PI) / 180, Math.PI / 2).inside).toBe(true);
     expect(evaluateMill5xEnclosureBounds(umc750, st, 0, 0, 20, (140 * Math.PI) / 180, 0).inside).toBe(false);
   });
+
+  it('runs a high-resolution 1.1 mm voxelSizeMm UMC-750 smoke test with zero collisions', () => {
+    const ex = MILL_5X_EXERCISES[0];
+    const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
+    const ctrl = new Mill5AxisSimulationController({
+      gcode: ex.gcode,
+      machine: umc750,
+      stock: ex.stock,
+      material: mat,
+      tools: DEFAULT_MILL_TOOLS,
+      voxelSizeMm: 1.1,
+    });
+    expect(ctrl.hasParseErrors).toBe(false);
+    ctrl.seekToTime(ctrl.plan.totalDurationSec);
+    const analytics = ctrl.getAnalytics();
+    expect(analytics.collisionCount).toBe(0);
+    expect(analytics.removedVolumeCm3).toBeGreaterThan(4);
+  });
 });

@@ -62,28 +62,32 @@ function createShortArcGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-const HARD_CAP = 460;
+const HARD_CAP = 640;
 
 /**
  * Dual InstancedMesh chip/swarf particle system driven directly by real cutting analytics
  * (MRR, f, ap, Vc, ISO material group). No allocations happen inside the per-frame tick.
  */
-export function createChipParticleSystem(initialCapacity = 280): ChipParticleSystemHandle {
+export function createChipParticleSystem(initialCapacity = 380): ChipParticleSystemHandle {
   const group = new THREE.Group();
   group.name = 'chip-particle-system';
 
   const curlGeo = createCurledRibbonGeometry();
   const shortGeo = createShortArcGeometry();
 
-  const curlMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    roughness: 0.25,
-    metalness: 0.9,
+  const curlMat = new THREE.MeshPhysicalMaterial({
+    color: '#e2e8f0',
+    roughness: 0.14,
+    metalness: 0.96,
+    clearcoat: 0.18,
+    envMapIntensity: 1.5,
   });
-  const shortMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    roughness: 0.32,
-    metalness: 0.85,
+  const shortMat = new THREE.MeshPhysicalMaterial({
+    color: '#cbd5e1',
+    roughness: 0.16,
+    metalness: 0.95,
+    clearcoat: 0.12,
+    envMapIntensity: 1.45,
   });
 
   const curlMesh = new THREE.InstancedMesh(curlGeo, curlMat, HARD_CAP);

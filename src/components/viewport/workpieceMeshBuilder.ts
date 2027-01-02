@@ -21,7 +21,7 @@ export function buildWorkpieceGeometry(
   const threadPitch = Math.max(0.5, payload.activeThreadPitchMm ?? 2.0);
 
   // Preserve full axial resolution inside threaded zones to eliminate aliasing
-  const stride = count > 340 ? Math.ceil(count / 320) : 1;
+  const stride = count > 660 ? Math.ceil(count / 640) : 1;
   const indices: number[] = [];
   for (let i = 0; i < count; i++) {
     const isThreadZone =
@@ -199,16 +199,18 @@ export function buildWorkpieceGeometry(
     const cb = st >= 1 ? machCol.b : rawCol.b;
     const capStart = vCursor;
 
+    const maxCapR = Math.max(1, ro);
     for (let j = 0; j < ringVerts; j++) {
       const sAng = ringSin[j];
       const cAng = ringCos[j];
+      const uVal = ringU[j];
       let p3 = vCursor * 3;
       let p2 = vCursor * 2;
       positions[p3] = axialX;
       positions[p3 + 1] = sAng * ri;
       positions[p3 + 2] = cAng * ri;
-      uvs[p2] = 0;
-      uvs[p2 + 1] = 0;
+      uvs[p2] = uVal;
+      uvs[p2 + 1] = (ri / maxCapR) * 2.5;
       colors[p3] = cr;
       colors[p3 + 1] = cg;
       colors[p3 + 2] = cb;
@@ -219,8 +221,8 @@ export function buildWorkpieceGeometry(
       positions[p3] = axialX;
       positions[p3 + 1] = sAng * ro;
       positions[p3 + 2] = cAng * ro;
-      uvs[p2] = 1;
-      uvs[p2 + 1] = 0;
+      uvs[p2] = uVal;
+      uvs[p2 + 1] = 2.5;
       colors[p3] = cr;
       colors[p3 + 1] = cg;
       colors[p3 + 2] = cb;

@@ -34,11 +34,11 @@ export class MillHeightfieldProfile implements MaterialRemovalEngine<Heightfield
   private readonly cellAreaMm2: number;
   private revision = 0;
 
-  constructor(stock: BlockStockSpec, cellSizeMm = 0.75) {
+  constructor(stock: BlockStockSpec, cellSizeMm = 0.45) {
     this.widthMm = stock.width;
     this.depthMm = stock.depth;
     this.heightMm = stock.height;
-    this.cellSizeMm = Math.max(0.4, cellSizeMm);
+    this.cellSizeMm = Math.max(0.35, cellSizeMm);
     this.nx = Math.max(16, Math.round(stock.width / this.cellSizeMm) + 1);
     this.ny = Math.max(16, Math.round(stock.depth / this.cellSizeMm) + 1);
     const dx = stock.width / (this.nx - 1);
