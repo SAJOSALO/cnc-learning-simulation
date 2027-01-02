@@ -18,7 +18,8 @@ describe('Esquemas Zod y datos semilla', () => {
     expect(lathe?.turretSide).toBe('rear');
     expect(lathe?.xProgrammingMode).toBe('diameter');
     expect(MACHINE_PRESETS.find((m) => m.kind === 'mill-3-axis')?.status).toBe('active');
-    expect(MACHINE_PRESETS.filter((m) => m.status === 'planned')).toHaveLength(1);
+    expect(MACHINE_PRESETS.find((m) => m.kind === 'mill-5-axis')?.status).toBe('active');
+    expect(MACHINE_PRESETS.filter((m) => m.status === 'planned')).toHaveLength(0);
 
     expect(ISO_MATERIALS.length).toBeGreaterThanOrEqual(2);
     expect(SEED_INSERTS.length).toBeGreaterThanOrEqual(2);

@@ -26,6 +26,7 @@ import {
   LATHE_EXERCISES,
   MACHINE_PRESETS,
   MILL_3X_EXERCISES,
+  MILL_5X_EXERCISES,
   resolveHolderById,
   resolveInsertById,
   resolveMillToolByStation,
@@ -70,8 +71,9 @@ export function App() {
   const s = useStrings();
   const baseLathe = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'lathe-cnc-2x')!, []);
   const baseMill3x = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'mill-cnc-3x')!, []);
+  const baseMill5x = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'mill-cnc-5x-ac')!, []);
 
-  const [activeMachineId, setActiveMachineId] = useState<'lathe-cnc-2x' | 'mill-cnc-3x'>('lathe-cnc-2x');
+  const [activeMachineId, setActiveMachineId] = useState<'lathe-cnc-2x' | 'mill-cnc-3x' | 'mill-cnc-5x-ac'>('lathe-cnc-2x');
 
   // Per-machine preserved states in memory
   const [turretSide, setTurretSide] = useState<LatheTurretSide>(baseLathe.turretSide ?? 'rear');
@@ -84,23 +86,35 @@ export function App() {
   const [mill3xGcode, setMill3xGcode] = useState<string>(MILL_3X_EXERCISES[0].gcode);
   const [mill3xExerciseId, setMill3xExerciseId] = useState<string>(MILL_3X_EXERCISES[0].id);
 
+  const [mill5xStock, setMill5xStock] = useState<BlockStockSpec>(MILL_5X_EXERCISES[0].stock);
+  const [mill5xGcode, setMill5xGcode] = useState<string>(MILL_5X_EXERCISES[0].gcode);
+  const [mill5xExerciseId, setMill5xExerciseId] = useState<string>(MILL_5X_EXERCISES[0].id);
+
   const [turretSlots] = useState(DEFAULT_TURRET_SLOTS);
   const [millTools] = useState(DEFAULT_MILL_TOOLS);
   const [axisFrame, setAxisFrame] = useState<'WCS' | 'MCS'>('WCS');
 
-  const isMill = activeMachineId === 'mill-cnc-3x';
+  const isMill3x = activeMachineId === 'mill-cnc-3x';
+  const isMill5x = activeMachineId === 'mill-cnc-5x-ac';
+  const isMill = isMill3x || isMill5x;
   const machine = useMemo(
     () =>
-      isMill
-        ? baseMill3x
-        : { ...baseLathe, turretSide, xProgrammingMode },
-    [isMill, baseMill3x, baseLathe, turretSide, xProgrammingMode],
+      isMill5x
+        ? baseMill5x
+        : isMill3x
+          ? baseMill3x
+          : { ...baseLathe, turretSide, xProgrammingMode },
+    [isMill5x, isMill3x, baseMill5x, baseMill3x, baseLathe, turretSide, xProgrammingMode],
   );
-  const stock: StockSpec = isMill ? mill3xStock : latheStock;
-  const gcode = isMill ? mill3xGcode : latheGcode;
-  const selectedExerciseId = isMill ? mill3xExerciseId : latheExerciseId;
-  const activeExercises = isMill ? MILL_3X_EXERCISES : LATHE_EXERCISES;
-  const activeDialectTag = isMill ? 'rs274-ngc+mill-iso v0.1' : s.dialectTag;
+  const stock: StockSpec = isMill5x ? mill5xStock : isMill3x ? mill3xStock : latheStock;
+  const gcode = isMill5x ? mill5xGcode : isMill3x ? mill3xGcode : latheGcode;
+  const selectedExerciseId = isMill5x ? mill5xExerciseId : isMill3x ? mill3xExerciseId : latheExerciseId;
+  const activeExercises = isMill5x ? MILL_5X_EXERCISES : isMill3x ? MILL_3X_EXERCISES : LATHE_EXERCISES;
+  const activeDialectTag = isMill5x
+    ? 'rs274-ngc+mill-iso v0.1 (5X G43.4)'
+    : isMill3x
+      ? 'rs274-ngc+mill-iso v0.1'
+      : s.dialectTag;
 
   const material = useMemo(
     () => ISO_MATERIALS.find((m) => m.id === stock.materialId) ?? ISO_MATERIALS[0],
@@ -166,7 +180,9 @@ export function App() {
     (a: ManufacturingAnalytics | null, st: StockSpec): ViewportToolMotionState => ({
       xRadMm: a?.currentXRadMm ?? (st.kind === 'cylinder' ? st.diameter / 2 + 12 : 0),
       yMm: a?.currentYMm ?? 0,
-      zMm: a?.currentZMm ?? (st.kind === 'cylinder' ? st.endAllowance + 20 : 60),
+      zMm: a?.currentZMm ?? (st.kind === 'cylinder' ? st.endAllowance + 20 : 48),
+      aDeg: a?.currentADeg ?? 0,
+      cDeg: a?.currentCDeg ?? 0,
       station: a?.activeStation ?? 1,
       rpm: a?.rpm ?? 0,
       spindleOn: a?.spindleDir !== 'off' && (a?.rpm ?? 0) > 0,
@@ -370,30 +386,43 @@ export function App() {
   }, [isPlaying, speed, postToWorker]);
 
   const handleSelectMachine = (nextId: string) => {
-    if (nextId !== 'lathe-cnc-2x' && nextId !== 'mill-cnc-3x') return;
+    if (nextId !== 'lathe-cnc-2x' && nextId !== 'mill-cnc-3x' && nextId !== 'mill-cnc-5x-ac') return;
     if (nextId === activeMachineId) return;
 
     setFocusedFormulaId(null);
     setActiveMachineId(nextId);
 
     const targetMachine =
-      nextId === 'mill-cnc-3x'
-        ? baseMill3x
-        : { ...baseLathe, turretSide, xProgrammingMode };
-    const targetStock: StockSpec = nextId === 'mill-cnc-3x' ? mill3xStock : latheStock;
-    const targetGcode = nextId === 'mill-cnc-3x' ? mill3xGcode : latheGcode;
+      nextId === 'mill-cnc-5x-ac'
+        ? baseMill5x
+        : nextId === 'mill-cnc-3x'
+          ? baseMill3x
+          : { ...baseLathe, turretSide, xProgrammingMode };
+    const targetStock: StockSpec =
+      nextId === 'mill-cnc-5x-ac' ? mill5xStock : nextId === 'mill-cnc-3x' ? mill3xStock : latheStock;
+    const targetGcode =
+      nextId === 'mill-cnc-5x-ac' ? mill5xGcode : nextId === 'mill-cnc-3x' ? mill3xGcode : latheGcode;
     const targetMat = ISO_MATERIALS.find((m) => m.id === targetStock.materialId) ?? ISO_MATERIALS[0];
     setWorkpiece(null);
     compileCurrent(targetGcode, targetMachine, targetStock, targetMat);
   };
 
   const handleChangeGcode = (next: string) => {
-    if (isMill) setMill3xGcode(next);
+    if (isMill5x) setMill5xGcode(next);
+    else if (isMill3x) setMill3xGcode(next);
     else setLatheGcode(next);
   };
 
   const handleSelectExercise = (exerciseId: string) => {
-    if (isMill) {
+    if (isMill5x) {
+      const ex = MILL_5X_EXERCISES.find((e) => e.id === exerciseId);
+      if (!ex) return;
+      const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
+      setMill5xExerciseId(ex.id);
+      setMill5xGcode(ex.gcode);
+      setMill5xStock(ex.stock);
+      compileCurrent(ex.gcode, machine, ex.stock, mat);
+    } else if (isMill3x) {
       const ex = MILL_3X_EXERCISES.find((e) => e.id === exerciseId);
       if (!ex) return;
       const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
@@ -419,8 +448,13 @@ export function App() {
   }) => {
     const mat = ISO_MATERIALS.find((m) => m.id === next.stock.materialId) ?? ISO_MATERIALS[0];
     if (next.stock.kind === 'block') {
-      setMill3xStock(next.stock);
-      compileCurrent(mill3xGcode, baseMill3x, next.stock, mat);
+      if (isMill5x) {
+        setMill5xStock(next.stock);
+        compileCurrent(mill5xGcode, baseMill5x, next.stock, mat);
+      } else {
+        setMill3xStock(next.stock);
+        compileCurrent(mill3xGcode, baseMill3x, next.stock, mat);
+      }
     } else {
       const nextMachine = { ...baseLathe, turretSide: next.turretSide, xProgrammingMode: next.xProgrammingMode };
       setLatheStock(next.stock);

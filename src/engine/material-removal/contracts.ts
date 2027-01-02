@@ -47,12 +47,23 @@ export interface VoxelChunksPayload {
   readonly kind: 'voxel-chunks';
   readonly chunkSize: number;
   readonly voxelSizeMm: number;
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nz: number;
+  readonly originX: number;
+  readonly originY: number;
+  readonly originZ: number;
+  readonly sdfScale: number;
   readonly revision: number;
   readonly chunks: readonly {
     readonly cx: number;
     readonly cy: number;
     readonly cz: number;
-    readonly sdf: Float32Array;
+    readonly sdf: Int16Array;
+    readonly surfaceState: Uint8Array;
   }[];
 }
 

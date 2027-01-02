@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type {
   HeightfieldChunksPayload,
   LatheProfilePayload,
+  VoxelChunksPayload,
   WorkpieceRenderPayload,
 } from '@/engine/material-removal/contracts';
 
@@ -222,6 +223,96 @@ function LatheCaliper({ payload }: { payload: LatheProfilePayload }) {
   );
 }
 
+function VoxelSliceCaliper({ payload }: { payload: VoxelChunksPayload }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [sliceZ, setSliceZ] = useState<number>(-6);
+  const [hover, setHover] = useState<{ x: number; y: number; d: number } | null>(null);
+  const chunk = payload.chunks[0];
+  const { nx, ny, nz, voxelSizeMm, originX, originY, originZ, sdfScale, heightMm } = payload;
+
+  const iz = Math.max(0, Math.min(nz - 1, Math.round((sliceZ - originZ) / voxelSizeMm)));
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !chunk) return;
+    canvas.width = nx;
+    canvas.height = ny;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(nx, ny);
+    const nxy = nx * ny;
+    for (let iy = 0; iy < ny; iy++) {
+      const srcY = ny - 1 - iy;
+      for (let ix = 0; ix < nx; ix++) {
+        const d = chunk.sdf[iz * nxy + srcY * nx + ix] / sdfScale;
+        const off = (iy * nx + ix) * 4;
+        if (d < 0) {
+          img.data[off] = 59;
+          img.data[off + 1] = 130;
+          img.data[off + 2] = 246;
+        } else {
+          img.data[off] = 241;
+          img.data[off + 1] = 245;
+          img.data[off + 2] = 249;
+        }
+        img.data[off + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [chunk, nx, ny, iz, sdfScale]);
+
+  return (
+    <div className="p-5">
+      <div className="mb-3 flex items-center gap-3 text-xs">
+        <span className="font-medium text-[#334155]">Plano de corte Z:</span>
+        <input
+          type="range"
+          min={-heightMm}
+          max={0}
+          step={0.5}
+          value={sliceZ}
+          onChange={(e) => setSliceZ(Number(e.target.value))}
+          className="flex-1 accent-[#2563eb]"
+        />
+        <span className="w-16 text-right font-mono-code font-semibold tabular-nums">{sliceZ.toFixed(1)} mm</span>
+      </div>
+      <div className="flex justify-center rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-3">
+        <canvas
+          ref={canvasRef}
+          className="h-[250px] w-auto cursor-crosshair rounded border border-[#94a3b8]"
+          style={{ imageRendering: 'pixelated' }}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const v = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+            const ix = Math.round(u * (nx - 1));
+            const iy = Math.round(v * (ny - 1));
+            const d = chunk.sdf[iz * nx * ny + iy * nx + ix] / sdfScale;
+            setHover({ x: originX + ix * voxelSizeMm, y: originY + iy * voxelSizeMm, d });
+          }}
+          onMouseLeave={() => setHover(null)}
+        />
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-3 text-xs tabular-nums">
+        <div className="rounded-md border border-[#e2e8f0] bg-white p-2.5">
+          <div className="text-[10px] text-[#64748b]">Cursor X / Y</div>
+          <div className="mt-0.5 font-semibold">{hover ? `${hover.x.toFixed(1)}, ${hover.y.toFixed(1)} mm` : '—'}</div>
+        </div>
+        <div className="rounded-md border border-[#e2e8f0] bg-white p-2.5">
+          <div className="text-[10px] text-[#64748b]">Estado en corte Z={sliceZ.toFixed(1)}</div>
+          <div className="mt-0.5 font-semibold text-[#1d4ed8]">
+            {hover ? (hover.d < 0 ? 'Material sólido' : 'Cavidad / aire') : '—'}
+          </div>
+        </div>
+        <div className="rounded-md border border-[#e2e8f0] bg-white p-2.5">
+          <div className="text-[10px] text-[#64748b]">Resolución vóxel</div>
+          <div className="mt-0.5 font-semibold">{voxelSizeMm.toFixed(1)} mm · SDF Int16</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MeasureCaliperDialog({ open, onClose, payload }: MeasureCaliperDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -234,6 +325,7 @@ export function MeasureCaliperDialog({ open, onClose, payload }: MeasureCaliperD
 
   if (!payload) return null;
   const isMill = payload.kind === 'heightfield-chunks';
+  const isVoxel = payload.kind === 'voxel-chunks';
 
   return (
     <dialog
@@ -245,12 +337,18 @@ export function MeasureCaliperDialog({ open, onClose, payload }: MeasureCaliperD
       <div className="flex items-center justify-between border-b border-[#e2e8f0] px-5 py-3.5">
         <div>
           <h1 id="caliper-title" className="text-sm font-semibold text-[#0f172a]">
-            {isMill ? 'Mapa de profundidades e inspección 2D (Planta XY)' : 'Calibrador e inspección dimensional 2D'}
+            {isVoxel
+              ? 'Inspector de cortes 3D SDF (Sección XY por altura Z)'
+              : isMill
+                ? 'Mapa de profundidades e inspección 2D (Planta XY)'
+                : 'Calibrador e inspección dimensional 2D'}
           </h1>
           <p className="text-[11px] text-[#64748b]">
-            {isMill
-              ? 'Pasa el cursor sobre el mapa Z-map para leer (X, Y, Z). Haz clic en dos puntos para medir ΔX, ΔY, ΔZ y ΔXY.'
-              : 'Pasa el cursor sobre la sección longitudinal para leer Ø exterior / interior. Haz clic en dos puntos para medir ΔZ.'}
+            {isVoxel
+              ? 'Desliza la altura Z para inspeccionar cavidades inclinadas y barrenos angulados 5 ejes en el volumen SDF.'
+              : isMill
+                ? 'Pasa el cursor sobre el mapa Z-map para leer (X, Y, Z). Haz clic en dos puntos para medir ΔX, ΔY, ΔZ y ΔXY.'
+                : 'Pasa el cursor sobre la sección longitudinal para leer Ø exterior / interior. Haz clic en dos puntos para medir ΔZ.'}
           </p>
         </div>
         <button
@@ -265,6 +363,7 @@ export function MeasureCaliperDialog({ open, onClose, payload }: MeasureCaliperD
 
       {payload.kind === 'lathe-profile' && <LatheCaliper payload={payload} />}
       {payload.kind === 'heightfield-chunks' && <MillDepthCaliper payload={payload} />}
+      {payload.kind === 'voxel-chunks' && <VoxelSliceCaliper payload={payload} />}
     </dialog>
   );
 }

@@ -18,10 +18,12 @@ import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts
 import type { MotionSegment } from '@/engine/motion-planner';
 import { createChipParticleSystem, type ChipParticleSystemHandle } from './chipParticleSystem';
 import { buildMillHeightfieldGeometry } from './millHeightfieldMeshBuilder';
+import { buildVoxelSurfaceNetsGeometry } from './millVoxelMeshBuilder';
 import { createCoolantStreamSystem, type CoolantStreamHandle } from './scene-look/coolantStreamSystem';
 import { createInfiniteCadGrid } from './scene-look/infiniteGrid';
 import { createLatheMachineRig, type LatheMachineRig } from './scene-look/latheMachineBuilder';
 import { createMill3xMachineRig, type Mill3xMachineRig } from './scene-look/mill3xMachineBuilder';
+import { createMill5xMachineRig, type Mill5xMachineRig } from './scene-look/mill5xMachineBuilder';
 import {
   QUALITY_CONFIGS,
   setupStudioEnvironment,
@@ -44,6 +46,8 @@ export interface ViewportHudState {
   readonly tipXRadMm: number;
   readonly tipYMm?: number;
   readonly tipZMm: number;
+  readonly tipADeg?: number;
+  readonly tipCDeg?: number;
 }
 
 export interface ViewportToolMotionState {
@@ -93,6 +97,7 @@ export class ViewportController {
 
   private latheRig: LatheMachineRig | null = null;
   private mill3xRig: Mill3xMachineRig | null = null;
+  private mill5xRig: Mill5xMachineRig | null = null;
   private workpieceMesh: THREE.Mesh | null = null;
   private rawGhostMesh: THREE.Mesh | null = null;
   private lastPayload: WorkpieceRenderPayload | null = null;
@@ -125,6 +130,8 @@ export class ViewportController {
     xRadMm: 32,
     yMm: 0,
     zMm: 21,
+    aDeg: 0,
+    cDeg: 0,
     station: 1,
     rpm: 0,
     spindleOn: false,
@@ -165,7 +172,7 @@ export class ViewportController {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
     this.controls.minDistance = 24;
-    this.controls.maxDistance = 2400;
+    this.controls.maxDistance = 2500;
 
     this.grid = createInfiniteCadGrid(-362);
     this.scene.add(this.grid);
@@ -199,6 +206,9 @@ export class ViewportController {
   }
 
   private getActiveMountParent(): THREE.Object3D {
+    if (this.currentMachine.kind === 'mill-5-axis' && this.mill5xRig) {
+      return this.mill5xRig.workpieceMountGroup;
+    }
     if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
       return this.mill3xRig.workpieceMountGroup;
     }
@@ -213,7 +223,6 @@ export class ViewportController {
   }
 
   private disposeActiveRigs(): void {
-    // Detach shared overlays before disposing rig tree
     this.scene.add(this.toolpathOverlay.group);
     this.scene.add(this.wcsTriad);
     if (this.rawGhostMesh) this.scene.add(this.rawGhostMesh);
@@ -229,6 +238,11 @@ export class ViewportController {
       this.mill3xRig.dispose();
       this.mill3xRig = null;
     }
+    if (this.mill5xRig) {
+      this.scene.remove(this.mill5xRig.root);
+      this.mill5xRig.dispose();
+      this.mill5xRig = null;
+    }
   }
 
   private mountRigForMachine(machine: MachineProfile, stock: StockSpec): void {
@@ -236,7 +250,15 @@ export class ViewportController {
     this.currentMachine = machine;
     this.currentStock = stock;
 
-    if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
+    if (machine.kind === 'mill-5-axis' && stock.kind === 'block') {
+      this.mill5xRig = createMill5xMachineRig(machine, stock, this.currentMillTools);
+      this.mill5xRig.root.visible = this.showMachine;
+      this.mill5xRig.setCabinetVisible(this.showCabinet);
+      this.mill5xRig.setDoorOpen(this.showDoorOpen);
+      this.scene.add(this.mill5xRig.root);
+      this.wcsTriad.rotation.set(0, 0, 0);
+      this.refreshWcsTriadArrows('mill-5-axis');
+    } else if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
       this.mill3xRig = createMill3xMachineRig(machine, stock, this.currentMillTools);
       this.mill3xRig.root.visible = this.showMachine;
       this.mill3xRig.setCabinetVisible(this.showCabinet);
@@ -273,12 +295,10 @@ export class ViewportController {
     const makeArrow = (dir: THREE.Vector3, color: string) =>
       new THREE.ArrowHelper(dir.normalize(), new THREE.Vector3(0, 0, 0), 22, color, 5, 2.6);
     if (kind === 'lathe') {
-      // cuttingPlaneGroup local coords: ISO +Z -> +X (blue), ISO +X -> +Y (red), ISO +Y -> +Z (green)
       this.wcsTriad.add(makeArrow(new THREE.Vector3(1, 0, 0), '#3b82f6'));
       this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 1, 0), '#ef4444'));
       this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 0, 1), '#22c55e'));
     } else {
-      // MILL_ISO_TO_THREE: ISO +X -> +X (red), ISO +Y -> -Z (green), ISO +Z -> +Y (blue)
       this.wcsTriad.add(makeArrow(new THREE.Vector3(1, 0, 0), '#ef4444'));
       this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 0, -1), '#22c55e'));
       this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 1, 0), '#3b82f6'));
@@ -295,8 +315,10 @@ export class ViewportController {
   }
 
   private computeTipWorld(xMm: number, yMm: number, zMm: number): THREE.Vector3 {
-    if (this.currentMachine.kind !== 'lathe') {
-      // On VF-2, active cut always sits directly beneath fixed spindle at world (0, zMm, 0)!
+    if (this.currentMachine.kind === 'mill-5-axis' && this.mill5xRig) {
+      return this.mill5xRig.getTipWorldPosition().clone();
+    }
+    if (this.currentMachine.kind === 'mill-3-axis') {
       return new THREE.Vector3(0, zMm, 0);
     }
     const side = this.currentMachine.turretSide ?? 'rear';
@@ -338,6 +360,8 @@ export class ViewportController {
       this.wcsTriad.rotation.x = getCuttingPlaneGroupRotationX(side);
     } else if (machine.kind === 'mill-3-axis' && stock.kind === 'block' && this.mill3xRig) {
       this.mill3xRig.updateStockMount(stock);
+    } else if (machine.kind === 'mill-5-axis' && stock.kind === 'block' && this.mill5xRig) {
+      this.mill5xRig.updateStockMount(stock);
     }
 
     this.rebuildRawGhost(stock);
@@ -380,6 +404,7 @@ export class ViewportController {
   setWorkpiecePayload(payload: WorkpieceRenderPayload): void {
     if (payload.kind === 'lathe-profile' && this.currentMachine.kind !== 'lathe') return;
     if (payload.kind === 'heightfield-chunks' && this.currentMachine.kind !== 'mill-3-axis') return;
+    if (payload.kind === 'voxel-chunks' && this.currentMachine.kind !== 'mill-5-axis') return;
     this.lastPayload = payload;
 
     let geo: THREE.BufferGeometry;
@@ -392,7 +417,8 @@ export class ViewportController {
       geo = buildMillHeightfieldGeometry(payload, this.currentMaterial);
       targetMat = this.millWorkpieceMaterial;
     } else {
-      return;
+      geo = buildVoxelSurfaceNetsGeometry(payload, this.currentMaterial);
+      targetMat = this.millWorkpieceMaterial;
     }
 
     if (!this.workpieceMesh) {
@@ -432,7 +458,14 @@ export class ViewportController {
     this.spindleActive = state.spindleOn && state.rpm > 0;
     this.coolantActive = state.coolantOn;
 
-    if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
+    if (this.currentMachine.kind === 'mill-5-axis' && this.mill5xRig) {
+      const y = state.yMm ?? 0;
+      const aRad = ((state.aDeg ?? 0) * Math.PI) / 180;
+      const cRad = ((state.cDeg ?? 0) * Math.PI) / 180;
+      this.mill5xRig.setActiveTool(state.station, this.currentMillTools);
+      this.mill5xRig.setPoseWcs(state.xRadMm, y, state.zMm, aRad, cRad);
+      this.tipWorld.copy(this.mill5xRig.getTipWorldPosition());
+    } else if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
       const y = state.yMm ?? 0;
       this.mill3xRig.setActiveTool(state.station, this.currentMillTools);
       this.mill3xRig.setPoseWcs(state.xRadMm, y, state.zMm);
@@ -503,16 +536,19 @@ export class ViewportController {
       this.showMachine = flags.machine;
       if (this.latheRig) this.latheRig.root.visible = flags.machine;
       if (this.mill3xRig) this.mill3xRig.root.visible = flags.machine;
+      if (this.mill5xRig) this.mill5xRig.root.visible = flags.machine;
     }
     if (flags.cabinet !== undefined) {
       this.showCabinet = flags.cabinet;
       this.latheRig?.setCabinetVisible(flags.cabinet);
       this.mill3xRig?.setCabinetVisible(flags.cabinet);
+      this.mill5xRig?.setCabinetVisible(flags.cabinet);
     }
     if (flags.doorOpen !== undefined) {
       this.showDoorOpen = flags.doorOpen;
       this.latheRig?.setDoorOpen(flags.doorOpen);
       this.mill3xRig?.setDoorOpen(flags.doorOpen);
+      this.mill5xRig?.setDoorOpen(flags.doorOpen);
     }
     if (flags.collisions !== undefined) this.toolpathOverlay.setShowCollisions(flags.collisions);
     if (flags.chips !== undefined) {
@@ -526,6 +562,37 @@ export class ViewportController {
   }
 
   setQuickView(view: QuickCameraView): void {
+    if (this.currentMachine.kind === 'mill-5-axis' && this.mill5xRig) {
+      switch (view) {
+        case 'general':
+          this.mill5xRig.setCutawayMode(false);
+          this.mill5xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(600, 260, 1140);
+          this.controls.target.set(0, -20, -20);
+          break;
+        case 'cut':
+          this.mill5xRig.setCutawayMode(true);
+          this.mill5xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(340, 210, 560);
+          this.controls.target.set(-10, -20, -10);
+          break;
+        case 'front':
+          this.mill5xRig.setCutawayMode(true);
+          this.mill5xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(0, 40, 450);
+          this.controls.target.set(0, -30, 0);
+          break;
+        case 'top':
+          this.mill5xRig.setCutawayMode(true);
+          this.mill5xRig.setHeadVisibleForTopView(false);
+          this.camera.position.set(0, 290, 22);
+          this.controls.target.set(0, -35, 0);
+          break;
+      }
+      this.controls.update();
+      return;
+    }
+
     if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
       switch (view) {
         case 'general':
@@ -603,23 +670,29 @@ export class ViewportController {
           this.latheRig.chuckGroup.rotation.x = this.spindleAngle;
           if (this.workpieceMesh) this.workpieceMesh.rotation.x = this.spindleAngle;
         }
-        if (this.mill3xRig) {
-          this.mill3xRig.spindleRotor.rotation.y = this.spindleAngle;
-        }
+        if (this.mill3xRig) this.mill3xRig.spindleRotor.rotation.y = this.spindleAngle;
+        if (this.mill5xRig) this.mill5xRig.spindleRotor.rotation.y = this.spindleAngle;
       }
 
       this.latheRig?.update(dt);
       this.mill3xRig?.update(dt);
+      this.mill5xRig?.update(dt);
 
       const activeVisible = this.latheRig
         ? this.latheRig.root.visible
-        : (this.mill3xRig?.root.visible ?? false);
+        : this.mill3xRig
+          ? this.mill3xRig.root.visible
+          : (this.mill5xRig?.root.visible ?? false);
       const nozzles = this.latheRig
         ? this.latheRig.getNozzleTipPositions()
-        : this.mill3xRig?.getNozzleTipPositions();
+        : this.mill3xRig
+          ? this.mill3xRig.getNozzleTipPositions()
+          : this.mill5xRig?.getNozzleTipPositions();
       const trayY = this.latheRig
         ? this.latheRig.getTrayFloorY()
-        : (this.mill3xRig?.getTrayFloorY() ?? -200);
+        : this.mill3xRig
+          ? this.mill3xRig.getTrayFloorY()
+          : (this.mill5xRig?.getTrayFloorY() ?? -215);
 
       if (nozzles) {
         this.coolantSystem.update(
@@ -656,7 +729,7 @@ export class ViewportController {
         const target =
           this.currentMachine.kind === 'lathe'
             ? new THREE.Vector3(this.tipWorld.x - 10, this.tipWorld.y * 0.35 + 8, this.tipWorld.z * 0.35)
-            : new THREE.Vector3(0, this.tipWorld.y * 0.3, 0);
+            : new THREE.Vector3(this.tipWorld.x * 0.3, this.tipWorld.y * 0.3, this.tipWorld.z * 0.3);
         this.controls.target.lerp(target, Math.min(1, dt * 3.0));
       }
 
@@ -687,6 +760,8 @@ export class ViewportController {
           tipXRadMm: this.lastToolState.xRadMm,
           tipYMm: this.lastToolState.yMm,
           tipZMm: this.lastToolState.zMm,
+          tipADeg: this.lastToolState.aDeg,
+          tipCDeg: this.lastToolState.cDeg,
         });
       }
     };
@@ -698,9 +773,7 @@ export class ViewportController {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     this.controls.dispose();
-    if (this.workpieceMesh) {
-      this.workpieceMesh.geometry.dispose();
-    }
+    if (this.workpieceMesh) this.workpieceMesh.geometry.dispose();
     if (this.rawGhostMesh) {
       this.rawGhostMesh.geometry.dispose();
       (this.rawGhostMesh.material as THREE.Material).dispose();

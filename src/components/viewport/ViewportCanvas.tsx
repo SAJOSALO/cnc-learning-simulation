@@ -171,12 +171,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const scaleBarPx = Math.max(36, Math.min(110, scaleMm / Math.max(hud.mmPerPx, 0.01)));
 
   const isLathe = props.machine.kind === 'lathe';
+  const is5x = props.machine.kind === 'mill-5-axis';
   const liveTipX = props.isPlaying ? hud.tipXRadMm : props.activeToolState.xRadMm;
   const liveTipY = props.isPlaying ? (hud.tipYMm ?? 0) : (props.activeToolState.yMm ?? 0);
   const liveTipZ = props.isPlaying ? hud.tipZMm : props.activeToolState.zMm;
+  const liveTipA = props.isPlaying ? (hud.tipADeg ?? 0) : (props.activeToolState.aDeg ?? 0);
+  const liveTipC = props.isPlaying ? (hud.tipCDeg ?? 0) : (props.activeToolState.cDeg ?? 0);
   const tipBadgeText = isLathe
     ? `${props.machine.xProgrammingMode === 'diameter' ? `Ø${(liveTipX * 2).toFixed(2)}` : `X${liveTipX.toFixed(2)}`} Z${liveTipZ.toFixed(2)}`
-    : `X${liveTipX.toFixed(2)} Y${liveTipY.toFixed(2)} Z${liveTipZ.toFixed(2)}`;
+    : is5x
+      ? `X${liveTipX.toFixed(1)} Y${liveTipY.toFixed(1)} Z${liveTipZ.toFixed(1)} A${liveTipA.toFixed(1)}° C${liveTipC.toFixed(1)}°`
+      : `X${liveTipX.toFixed(2)} Y${liveTipY.toFixed(2)} Z${liveTipZ.toFixed(2)}`;
 
   return (
     <div ref={containerRef} className="relative h-full w-full min-h-0 min-w-0 overflow-hidden bg-[#f4f6f9]">

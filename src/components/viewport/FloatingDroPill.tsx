@@ -32,9 +32,12 @@ export function FloatingDroPill({
   }, []);
 
   const isLathe = machineKind === 'lathe';
+  const is5x = machineKind === 'mill-5-axis';
   const rawX = snap?.currentXRadMm ?? 0;
   const rawY = snap?.currentYMm ?? 0;
   const rawZ = snap?.currentZMm ?? 0;
+  const rawA = snap?.currentADeg ?? 0;
+  const rawC = snap?.currentCDeg ?? 0;
   const dispX = isLathe && xProgrammingMode === 'diameter' ? rawX * 2 : rawX;
   const dispZ = axisFrame === 'MCS' ? rawZ + wcsOffsetZ : rawZ;
   const rpm = snap?.rpm ?? 0;
@@ -71,6 +74,18 @@ export function FloatingDroPill({
           <span className="font-semibold text-[#3b82f6]">Z</span>
           <span className="font-mono-code font-medium text-[#0f172a]">{dispZ.toFixed(3)}</span>
         </span>
+        {is5x && (
+          <>
+            <span className="inline-flex items-baseline gap-0.5">
+              <span className="font-semibold text-[#d97706]">A</span>
+              <span className="font-mono-code font-medium text-[#0f172a]">{rawA.toFixed(1)}°</span>
+            </span>
+            <span className="inline-flex items-baseline gap-0.5">
+              <span className="font-semibold text-[#7c3aed]">C</span>
+              <span className="font-mono-code font-medium text-[#0f172a]">{rawC.toFixed(1)}°</span>
+            </span>
+          </>
+        )}
       </div>
 
       <span className="hidden h-3.5 w-px bg-[#e2e8f0] sm:block" aria-hidden="true" />

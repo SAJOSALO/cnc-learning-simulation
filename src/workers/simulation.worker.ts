@@ -2,11 +2,15 @@
 import {
   LatheSimulationController,
   Mill3AxisSimulationController,
+  Mill5AxisSimulationController,
 } from '@/engine/simulation-controller';
 import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
-type AnySimController = LatheSimulationController | Mill3AxisSimulationController;
+type AnySimController =
+  | LatheSimulationController
+  | Mill3AxisSimulationController
+  | Mill5AxisSimulationController;
 
 let controller: AnySimController | null = null;
 
@@ -25,7 +29,7 @@ function collectTransferables(workpiece: WorkpieceRenderPayload): Transferable[]
     }
   } else if (workpiece.kind === 'voxel-chunks') {
     for (const c of workpiece.chunks) {
-      out.push(c.sdf.buffer);
+      out.push(c.sdf.buffer, c.surfaceState.buffer);
     }
   }
   return out;
@@ -45,7 +49,17 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     switch (req.type) {
       case 'COMPILE': {
         const { machine, stock, gcode, material, turretSlots, millTools } = req.payload;
-        if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
+        if (machine.kind === 'mill-5-axis' && stock.kind === 'block') {
+          controller = new Mill5AxisSimulationController({
+            gcode,
+            machine,
+            stock,
+            material,
+            tools: millTools,
+            voxelSizeMm: 1.7,
+            checkpointInterval: 8,
+          });
+        } else if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
           controller = new Mill3AxisSimulationController({
             gcode,
             machine,
