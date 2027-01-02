@@ -77,7 +77,7 @@ export async function loadWorkspaceState(): Promise<PersistedWorkspaceState | nu
   const raw = await getKey<PersistedWorkspaceState>(KEY_LATHE);
   if (!raw || typeof raw.gcode !== 'string' || raw.gcode.length === 0) return null;
   if (!raw.stock || raw.stock.kind !== 'cylinder') return null;
-  return raw;
+  return { ...raw, turretSide: 'rear' };
 }
 
 export async function saveMillWorkspaceState(

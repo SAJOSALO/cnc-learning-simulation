@@ -273,7 +273,7 @@ export function createLatheMachineRig(
   interiorGroup.add(rightBulkheadMesh);
 
   // Sloped lower stainless chip chute leading down toward spiral auger & chip tray
-  const chuteMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 290), brushedWallMat);
+  const chuteMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 10, 310), brushedWallMat);
   chuteMesh.rotation.x = 0.24;
   chuteMesh.receiveShadow = true;
   interiorGroup.add(chuteMesh);
@@ -315,16 +315,10 @@ export function createLatheMachineRig(
   interiorGroup.add(spindleWallRing);
 
   // Grounded structural cast-iron bed monolith supporting rear 35° slant ways down to chip tray floor
-  const rearMonolith = new THREE.Mesh(new THREE.BoxGeometry(1, 344, 152), castIronTexturedMat);
+  const rearMonolith = new THREE.Mesh(new THREE.BoxGeometry(1, 360, 156), castIronTexturedMat);
   rearMonolith.castShadow = true;
   rearMonolith.receiveShadow = true;
   interiorGroup.add(rearMonolith);
-
-  // Horizontal front bed pedestal supporting ways in `front` (VirtLabs comparison) mode
-  const frontBedPedestal = new THREE.Mesh(new THREE.BoxGeometry(1, 118, 130), castIronTexturedMat);
-  frontBedPedestal.castShadow = true;
-  frontBedPedestal.receiveShadow = true;
-  interiorGroup.add(frontBedPedestal);
 
   // Headstock body hidden behind left bulkhead (optional GLB hook)
   const headstockGroup = new THREE.Group();
@@ -775,8 +769,18 @@ export function createLatheMachineRig(
   };
 
   const syncCarriageAndWays = () => {
-    const drumX = lastToolZ + curOffsetX;
-    const drumY = lastToolXRad + curOffsetY;
+    const minDrumX = mount.headstockFrontZ + BMT_TURRET_SPEC.axialTipAxialOffsetMm + 6;
+    const maxDrumX =
+      mount.chamberRightZ -
+      (BMT_TURRET_SPEC.discThicknessMm / 2 +
+        BMT_TURRET_SPEC.gearboxLengthMm +
+        BMT_TURRET_SPEC.indexerServoExtensionMm +
+        6);
+    const minDrumY = BMT_TURRET_SPEC.axialSleeveRadiusMm - 10;
+    const maxDrumY = mount.slantRailYLocal - 86;
+
+    const drumX = Math.max(minDrumX, Math.min(maxDrumX, lastToolZ + curOffsetX));
+    const drumY = Math.max(minDrumY, Math.min(maxDrumY, lastToolXRad + curOffsetY));
     const slantY = mount.slantRailYLocal;
 
     turretCarriage.position.set(drumX, drumY, 0);
@@ -827,7 +831,7 @@ export function createLatheMachineRig(
     leftBulkheadMesh.position.set(mount.headstockFrontZ - 7, curWallCenterY, curWallCenterZ);
     rightBulkheadMesh.position.set(mount.chamberRightZ + 7, curWallCenterY, curWallCenterZ);
     chuteMesh.scale.set(bayW, 1, 1);
-    chuteMesh.position.set(bayCenterX, -108, -124);
+    chuteMesh.position.set(bayCenterX, -106, -138);
     trayFloor.scale.set(bayW + 20, 1, 1);
     trayFloor.position.set(bayCenterX, TRAY_FLOOR_Y - 5, curWallCenterZ);
     spindleWallRing.position.set(mount.headstockFrontZ + 4, 0, 0);
@@ -840,11 +844,9 @@ export function createLatheMachineRig(
     augerHelix.scale.set((bayW - 24) / 520, 1, 1);
     augerGroup.position.set(bayCenterX, TRAY_FLOOR_Y + 16, -58);
 
-    // Grounded structural cast-iron bed monoliths
+    // Grounded structural cast-iron bed monolith supporting rear 35° slant ways inside enlarged chamber
     rearMonolith.scale.set(bayW + 8, 1, 1);
-    rearMonolith.position.set(bayCenterX, 46, -306);
-    frontBedPedestal.scale.set(bayW + 8, 1, 1);
-    frontBedPedestal.position.set(bayCenterX, -65, mount.slantRailYLocal + 16);
+    rearMonolith.position.set(bayCenterX, 54, -330);
 
     // 2. Telescoping spindle bridge (headstock bulkhead -> chuck back flange, zero gap!)
     const bridgeLen = Math.max(8, mount.spindleBridgeLengthMm + 4);
@@ -955,21 +957,20 @@ export function createLatheMachineRig(
     targetDrumAngle = currentDrumAngle + delta;
   };
 
-  const updateTurretSide = (side: 'rear' | 'front'): void => {
-    currentTurretSide = side;
-    cuttingPlaneGroup.rotation.set(getCuttingPlaneGroupRotationX(side), 0, 0);
-    // Keep Z-ways ALWAYS visible and switch bed monolith support cleanly (zero floating in either mode!)
+  const updateTurretSide = (_side: 'rear' | 'front'): void => {
+    currentTurretSide = 'rear';
+    cuttingPlaneGroup.rotation.set(getCuttingPlaneGroupRotationX('rear'), 0, 0);
+    // Physical Haas ST-20 rig is strictly fixed rear 35° slant-bed inside the enclosure
     slantWaysGroup.visible = true;
-    rearMonolith.visible = side === 'rear';
-    frontBedPedestal.visible = side === 'front';
+    rearMonolith.visible = true;
     syncCarriageAndWays();
   };
 
-  const setToolPositionWcs = (xRadMm: number, zMm: number, side: 'rear' | 'front'): void => {
+  const setToolPositionWcs = (xRadMm: number, zMm: number, _side: 'rear' | 'front'): void => {
     lastToolXRad = xRadMm;
     lastToolZ = zMm;
-    if (side !== currentTurretSide) {
-      updateTurretSide(side);
+    if (currentTurretSide !== 'rear') {
+      updateTurretSide('rear');
       return;
     }
     syncCarriageAndWays();

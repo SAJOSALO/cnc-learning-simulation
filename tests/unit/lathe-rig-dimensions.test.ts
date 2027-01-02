@@ -125,21 +125,40 @@ describe('evaluateTurretEnclosureBounds — torreta y carro estrictamente dentro
     innerDiameter: 0,
   };
   const longStock = { ...stdStock, diameter: 65, length: 180, clampedLength: 32, endAllowance: 2 };
+  const maxStock = { ...stdStock, diameter: 140, length: 260, clampedLength: 45, endAllowance: 2 };
 
   const poses = [
     { name: 'Estándar home radial', stock: stdStock, x: 55, z: 41, isAxial: false },
     { name: 'Estándar home axial', stock: stdStock, x: 55, z: 41, isAxial: true },
     { name: 'Estándar corte Z=-62', stock: stdStock, x: 18, z: -62, isAxial: false },
-    { name: 'Estándar taladrado Z=10', stock: stdStock, x: 0, z: 10, isAxial: true },
+    { name: 'Estándar taladrado Z=-50', stock: stdStock, x: 0, z: -50, isAxial: true },
+    { name: 'Estándar límite máx radial (X=110, Z=140)', stock: stdStock, x: 110, z: 140, isAxial: false },
+    { name: 'Estándar límite máx axial (X=110, Z=140)', stock: stdStock, x: 110, z: 140, isAxial: true },
     { name: 'Larga home radial', stock: longStock, x: 74, z: 42, isAxial: false },
     { name: 'Larga home axial', stock: longStock, x: 74, z: 42, isAxial: true },
+    { name: 'Máxima Ø140x260 radial', stock: maxStock, x: 82, z: 45, isAxial: false },
+    { name: 'Máxima Ø140x260 límite Z=140 axial', stock: maxStock, x: 110, z: 140, isAxial: true },
   ];
 
   for (const p of poses) {
-    it(`encierra completamente torreta/caja reductora/carro (${p.name})`, () => {
+    it(`encierra completamente torreta/caja reductora/servo/carro (${p.name})`, () => {
       const report = evaluateTurretEnclosureBounds(lathe, p.stock, p.x, p.z, p.isAxial);
       expect(report.violations).toEqual([]);
       expect(report.inside).toBe(true);
     });
   }
+
+  it('detecta violaciones si la torreta intenta salir por cualquier pared de la cabina', () => {
+    const outRight = evaluateTurretEnclosureBounds(lathe, stdStock, 55, 220, true);
+    expect(outRight.inside).toBe(false);
+    expect(outRight.violations.length).toBeGreaterThan(0);
+
+    const outLeft = evaluateTurretEnclosureBounds(lathe, stdStock, 0, -220, true);
+    expect(outLeft.inside).toBe(false);
+    expect(outLeft.violations.length).toBeGreaterThan(0);
+
+    const outSaddle = evaluateTurretEnclosureBounds(lathe, stdStock, 180, 20, false);
+    expect(outSaddle.inside).toBe(false);
+    expect(outSaddle.violations.length).toBeGreaterThan(0);
+  });
 });

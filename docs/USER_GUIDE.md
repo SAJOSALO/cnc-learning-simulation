@@ -19,7 +19,7 @@ Manual completo en español para operar las tres máquinas virtuales inspiradas 
 ## 2. Las tres máquinas CNC
 
 ### 2.1 Torno CNC 2 Ejes (`TORNO-CNC` · estilo Haas ST-20)
-- **Ejes y arquitectura**: bancada inclinada 35° con torreta BMT lateral de 12 estaciones (**trasera** por defecto; conmutable a **delantera** para comparación pedagógica tipo VirtLabs), programación `X` diametral o radial, husillo 30–4 500 RPM (11 kW, `η = 0.80`), rápidos 15 000 mm/min, contrapunto (`Auto` / `Aplicado` / `Retraído`) y transportador helicoidal de virutas (*chip auger*).
+- **Ejes y arquitectura**: bancada inclinada 35° con torreta BMT lateral fija de 12 estaciones (**trasera**, estrictamente interior a la cabina), programación `X` diametral o radial, husillo 30–4 500 RPM (11 kW, `η = 0.80`), rápidos 15 000 mm/min, contrapunto (`Auto` / `Aplicado` / `Retraído`) y transportador helicoidal de virutas (*chip auger*).
 - **Remoción de material**: perfil axilsimétrico 2D continuo con actualización en tiempo real (`ADVANCE_TIME`).
 - **Herramental (`T01`–`T06`)**:
   | Estación | Descripción | Código / Referencia ISO |

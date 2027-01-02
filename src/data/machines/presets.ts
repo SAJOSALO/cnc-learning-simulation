@@ -8,15 +8,15 @@ const RAW_MACHINE_PRESETS: readonly MachineProfile[] = [
     kind: 'lathe',
     status: 'active',
     description:
-      'Torno CNC industrial de 2 ejes (X, Z) con torreta trasera de 12 posiciones (configurable a delantera para comparar con VirtLabs) y programación X diametral.',
+      'Torno CNC industrial de 2 ejes (X, Z) con bancada inclinada 35°, torreta trasera fija BMT-12 de 12 posiciones (estrictamente interior a la cabina) y programación X diametral.',
     spindlePowerKw: 11,
     efficiency: 0.8,
     minRpm: 30,
     maxRpm: 4500,
     maxRapidMmMin: 15000,
     axisLimitsMm: {
-      x: { min: -20, max: 220 },
-      z: { min: -160, max: 350 },
+      x: { min: -10, max: 110 },
+      z: { min: -200, max: 140 },
     },
     turretSide: 'rear',
     xProgrammingMode: 'diameter',

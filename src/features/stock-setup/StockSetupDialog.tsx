@@ -27,13 +27,11 @@ export function StockSetupDialog({
 }: StockSetupDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<StockSpec>(stock);
-  const [side, setSide] = useState<LatheTurretSide>(turretSide);
   const [xMode, setXMode] = useState<XProgrammingMode>(xProgrammingMode);
 
   useEffect(() => {
     if (open) {
       setDraft(stock);
-      setSide(turretSide);
       setXMode(xProgrammingMode);
     }
   }, [open, stock, turretSide, xProgrammingMode]);
@@ -57,7 +55,7 @@ export function StockSetupDialog({
     e.preventDefault();
     if (cyl && (invalidClamp || cyl.diameter <= 0 || cyl.length <= 0)) return;
     if (blk && (blk.width <= 0 || blk.depth <= 0 || blk.height <= 0)) return;
-    onApply({ stock: draft, turretSide: side, xProgrammingMode: xMode });
+    onApply({ stock: draft, turretSide: 'rear', xProgrammingMode: xMode });
     onClose();
   };
 
@@ -78,7 +76,7 @@ export function StockSetupDialog({
           <p className="text-[11px] text-[#64748b]">
             {isBlock
               ? 'Configura el tocho rectangular sujeto en prensa Kurt con origen G54 en el centro superior (Z=0).'
-              : 'Configura barra bruta, longitud de sujeción L4, orientación de torreta y modo diametral/radial.'}
+              : 'Configura barra bruta, longitud de sujeción L4 y modo diametral/radial (torreta trasera fija 35°).'}
           </p>
         </div>
         <button
@@ -161,18 +159,18 @@ export function StockSetupDialog({
                       x1={datumX}
                       y1="115"
                       x2={datumX}
-                      y2={side === 'rear' ? 68 : 162}
+                      y2={68}
                       stroke="#ef4444"
                       strokeWidth={2}
                     />
                     <text
                       x={datumX + 5}
-                      y={side === 'rear' ? 76 : 162}
+                      y={76}
                       fontSize="10"
                       fill="#dc2626"
                       fontWeight={700}
                     >
-                      +X ({side === 'rear' ? 'rear' : 'front'})
+                      +X (trasera 35°)
                     </text>
                   </g>
                 );
@@ -190,7 +188,7 @@ export function StockSetupDialog({
               </>
             ) : (
               <>
-                <strong>Nota ISO 841:</strong> En torno de torreta trasera (<code>rear</code>, estándar industrial), +X apunta hacia arriba/atrás. Puedes cambiar a <code>front</code> (+X hacia abajo) para comparar con VirtLabs.
+                <strong>Nota ISO 841:</strong> El torno Haas ST-20 opera exclusivamente con torreta trasera fija sobre bancada inclinada 35° dentro de la cabina (<code>+X</code> hacia arriba/atrás).
               </>
             )}
           </p>
@@ -312,17 +310,12 @@ export function StockSetupDialog({
               )}
 
               <div className="grid grid-cols-2 gap-2.5 border-t border-[#e2e8f0] pt-3">
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="font-medium text-[#334155]">Orientación torreta</span>
-                  <select
-                    value={side}
-                    onChange={(e) => setSide(e.target.value as LatheTurretSide)}
-                    className="rounded-md border border-[#cbd5e1] bg-white px-2 py-1.5 text-xs"
-                  >
-                    <option value="rear">Trasera (rear, default)</option>
-                    <option value="front">Delantera (front, VirtLabs)</option>
-                  </select>
-                </label>
+                  <div className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5 text-[11px] font-medium text-[#334155]">
+                    Trasera · Bancada inclinada 35° (BMT-12)
+                  </div>
+                </div>
                 <label className="flex flex-col gap-1">
                   <span className="font-medium text-[#334155]">Programación eje X</span>
                   <select

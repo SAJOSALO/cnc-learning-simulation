@@ -22,6 +22,7 @@ export const BMT_TURRET_SPEC = {
   axialSleeveRadiusMm: 104,
   axialTipAxialOffsetMm: 90,
   gearboxLengthMm: 108,
+  indexerServoExtensionMm: 46,
 } as const;
 
 export function isAxialToolRole(role?: string): boolean {
@@ -261,7 +262,7 @@ export function computeLatheMountGeometry(
   const spindleBridgeEndZ = chuckBackZ;
   const spindleBridgeLengthMm = spindleBridgeEndZ - spindleBridgeStartZ;
 
-  const chamberRightZ = Math.max(390, zMax + 310);
+  const chamberRightZ = Math.max(430, zMax + 340);
   const bedMinZ = headstockBackZ - 14;
   const bedMaxZ = chamberRightZ;
   const railMinZ = headstockFrontZ + 12;
@@ -269,9 +270,9 @@ export function computeLatheMountGeometry(
   const bedTopY = -92;
   const cabinetFloorY = -360;
   const frontRailZPositions: readonly [number, number] = [18, 64];
-  const chamberBackZ = -385;
-  const chamberTopY = 300;
-  const slantRailYLocal = 335;
+  const chamberBackZ = -420;
+  const chamberTopY = 332;
+  const slantRailYLocal = 368;
 
   const tailstockCenterXEngagedZ = zMax;
   const tailstockRetractedZ = Math.max(zMax + 150, 175);
@@ -320,15 +321,18 @@ export function computeLatheMountGeometry(
 export interface TurretEnclosureReport {
   readonly inside: boolean;
   readonly minWorldZ: number;
+  readonly maxWorldZ: number;
+  readonly minWorldX: number;
   readonly maxWorldX: number;
+  readonly minWorldY: number;
   readonly maxWorldY: number;
   readonly violations: readonly string[];
 }
 
 /**
  * Headless enclosure-bounds check verifying that the BMT turret disc, tool envelope,
- * gearbox, and Z-saddle remain strictly inside the machined stainless chamber walls
- * (no floating or poke-through into rear wall, right bulkhead, or roof).
+ * gearbox, rear indexer servo, and Z-saddle remain strictly inside ALL 6 machined
+ * chamber walls with zero X-carriage saddle interference.
  */
 export function evaluateTurretEnclosureBounds(
   machine: MachineProfile,
@@ -344,39 +348,68 @@ export function evaluateTurretEnclosureBounds(
   const c = Math.cos(a);
   const s = Math.sin(a);
 
-  // Sample extreme corners of gearbox + Z-saddle + 12-station radial tool envelope
-  const localXs = [
-    drum.x - BMT_TURRET_SPEC.axialTipAxialOffsetMm,
-    drum.x + BMT_TURRET_SPEC.discThicknessMm / 2 + BMT_TURRET_SPEC.gearboxLengthMm,
-  ];
+  const minLocalX = drum.x - BMT_TURRET_SPEC.axialTipAxialOffsetMm;
+  const maxLocalX =
+    drum.x +
+    BMT_TURRET_SPEC.discThicknessMm / 2 +
+    BMT_TURRET_SPEC.gearboxLengthMm +
+    BMT_TURRET_SPEC.indexerServoExtensionMm;
+
+  // Sample extreme corners of gearbox + rear servo + Z-saddle + 12-station circular disc envelope
+  const localXs = [minLocalX, maxLocalX];
   const localYs = [drum.y - BMT_TURRET_SPEC.radialTipRadiusMm, mount.slantRailYLocal + 40];
   const localZs = [-72, 72];
 
   let minWorldZ = Number.POSITIVE_INFINITY;
-  let maxWorldX = Number.NEGATIVE_INFINITY;
+  let maxWorldZ = Number.NEGATIVE_INFINITY;
+  let minWorldY = Number.POSITIVE_INFINITY;
   let maxWorldY = Number.NEGATIVE_INFINITY;
 
   for (const lx of localXs) {
+    void lx;
     for (const ly of localYs) {
       for (const lz of localZs) {
         const wy = ly * c - lz * s;
         const wz = ly * s + lz * c;
-        if (lx > maxWorldX) maxWorldX = lx;
+        if (wy < minWorldY) minWorldY = wy;
         if (wy > maxWorldY) maxWorldY = wy;
         if (wz < minWorldZ) minWorldZ = wz;
+        if (wz > maxWorldZ) maxWorldZ = wz;
       }
     }
   }
 
+  // Also check circular 12-station tool disc extreme around turret center
+  const discCenterY = drum.y * c;
+  const discCenterZ = drum.y * s;
+  const rDisc = BMT_TURRET_SPEC.discRadiusMm;
+  minWorldZ = Math.min(minWorldZ, discCenterZ - rDisc);
+  maxWorldZ = Math.max(maxWorldZ, discCenterZ + rDisc);
+  minWorldY = Math.min(minWorldY, discCenterY - rDisc);
+  maxWorldY = Math.max(maxWorldY, discCenterY + rDisc);
+
+  const minWorldX = minLocalX;
+  const maxWorldX = maxLocalX;
+
   const violations: string[] = [];
-  if (side === 'rear' && minWorldZ <= mount.chamberBackZ) {
+  if (minWorldX <= mount.headstockFrontZ) {
     violations.push(
-      `Torreta/carro sobresale por la pared trasera (z=${minWorldZ.toFixed(1)} <= ${mount.chamberBackZ}).`,
+      `Torreta/porta invade el mamparo izquierdo (x=${minWorldX.toFixed(1)} <= ${mount.headstockFrontZ}).`,
     );
   }
   if (maxWorldX >= mount.chamberRightZ) {
     violations.push(
-      `Caja reductora sobresale por el mamparo derecho (x=${maxWorldX.toFixed(1)} >= ${mount.chamberRightZ}).`,
+      `Caja reductora/servo invade el mamparo derecho (x=${maxWorldX.toFixed(1)} >= ${mount.chamberRightZ}).`,
+    );
+  }
+  if (minWorldZ <= mount.chamberBackZ + 6) {
+    violations.push(
+      `Torreta/carro invade la pared trasera (z=${minWorldZ.toFixed(1)} <= ${mount.chamberBackZ + 6}).`,
+    );
+  }
+  if (maxWorldZ >= 144) {
+    violations.push(
+      `Torreta/disco sobresale hacia la puerta frontal (z=${maxWorldZ.toFixed(1)} >= 144).`,
     );
   }
   if (maxWorldY >= mount.chamberTopY) {
@@ -384,11 +417,24 @@ export function evaluateTurretEnclosureBounds(
       `Carro/guía sobresale por el techo de la cámara (y=${maxWorldY.toFixed(1)} >= ${mount.chamberTopY}).`,
     );
   }
+  if (minWorldY <= -119) {
+    violations.push(
+      `Torreta/estación inferior toca la bandeja de virutas (y=${minWorldY.toFixed(1)} <= -119).`,
+    );
+  }
+  if (drum.y + 84 >= mount.slantRailYLocal) {
+    violations.push(
+      `Cabeza de la caja reductora colisiona con el carro Z (y_local=${(drum.y + 84).toFixed(1)} >= ${mount.slantRailYLocal}).`,
+    );
+  }
 
   return {
     inside: violations.length === 0,
     minWorldZ,
+    maxWorldZ,
+    minWorldX,
     maxWorldX,
+    minWorldY,
     maxWorldY,
     violations,
   };

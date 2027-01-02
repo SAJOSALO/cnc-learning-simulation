@@ -30,8 +30,12 @@
   - `millToolMeshBuilder.ts`: geometrías helicoidales paramétricas talladas reales para `T05` (broca bicolor 118°), `T02`/`T03` (4 filos), `T04` (punta esférica 2 filos), fresa de planear `T01` (5 plaquitas APKT TiN) y boquilla ER32 de 6 ranuras.
   - Anclaje y fijación: contrato `G43`/`G43.4` (`0.000 mm` de luz en brida CAT40), ram Z de 380 mm sujeto en carro X, sync inmediato en `setActiveTool()`, SMTC radial con puntal vertical y escuadra de brazo doble, placa de palpador/barril de contrapunto/volante con radios/servo BMT trasero en ST-20, y `views.rear = 'Posterior'` (`ViewCube.tsx`).
 
+- [x] **Torreta trasera fija + límites estrictos de cabina en Haas ST-20**:
+  - Eliminada la opción `Delantera (front, VirtLabs)` en `StockSetupDialog.tsx` (ahora caja de solo lectura `Trasera · Bancada inclinada 35° (BMT-12)` + flecha `+X` fija hacia arriba), `App.tsx`, `persistence.ts` (auto-migración de `'front'` guardado en IndexedDB → `'rear'`), `latheMachineBuilder.ts` (eliminado `frontBedPedestal`, rotación bloqueada a `'rear'`) y `docs/USER_GUIDE.md`.
+  - Cámara interior ampliada en `latheRigDimensions.ts` (`chamberRightZ >= 430`, `chamberBackZ = -420`, `chamberTopY = 332`, `slantRailYLocal = 368`, `indexerServoExtensionMm = 46`), carreras reales en `presets.ts` (`X: [-10, 110]`, `Z: [-200, 140]`), invariante `evaluateTurretEnclosureBounds()` cubriendo las **6 paredes + interferencia con carro Z** y topes físicos (*hard stops*) en `syncCarriageAndWays()`.
+
 ## Resultados reales de verificación (Final)
 - `npm run lint` → **0 errores**
-- `npx vitest run` → **11/11 archivos, 66/66 pruebas en verde** (incluyendo despeje `OAL > APMX + 24`, smoke VF-2 `0.45 mm` y smoke UMC-750 `1.1 mm`)
+- `npx vitest run` → **11/11 archivos, 71/71 pruebas en verde** (incluyendo cobertura de las 6 paredes hasta `Ø140×260` y `X=110, Z=140`, además de detección de sobre-carrera)
 - `npm run build` → **0 errores** (`tsc -b && vite build`, worker `169.14 kB`)
-- Auditoría visual en navegador (`11/11` capturas en `Estudio` / `Sección` en `ST-20`, `VF-2`, `UMC-750`): **0 errores JS/WebGL**, cero niebla, aceros lisos y brillantes sin rayas, brocas helicoidales talladas reales, `0.000 mm` en brida CAT40 y encuadres `General` completos.
+- Auditoría visual en navegador (`ST-20`, `VF-2`, `UMC-750` + modal `Montaje / WCS` sin `Delantera` + retracción `G0 X70 Z55`): **0 errores JS/WebGL**, cero niebla, aceros lisos y brillantes sin rayas, brocas helicoidales talladas reales, `0.000 mm` en brida CAT40 y torreta/servo BMT estrictamente dentro de la cabina.

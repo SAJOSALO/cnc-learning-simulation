@@ -83,7 +83,7 @@ export function App() {
   const [activeMachineId, setActiveMachineId] = useState<'lathe-cnc-2x' | 'mill-cnc-3x' | 'mill-cnc-5x-ac'>('lathe-cnc-2x');
 
   // Per-machine preserved states in memory
-  const [turretSide, setTurretSide] = useState<LatheTurretSide>(baseLathe.turretSide ?? 'rear');
+  const turretSide: LatheTurretSide = 'rear';
   const [xProgrammingMode, setXProgrammingMode] = useState<XProgrammingMode>(baseLathe.xProgrammingMode ?? 'diameter');
   const [latheStock, setLatheStock] = useState<CylinderStockSpec>(LATHE_EXERCISES[0].stock);
   const [latheGcode, setLatheGcode] = useState<string>(LATHE_EXERCISES[0].gcode);
@@ -296,7 +296,7 @@ export function App() {
       ]);
       const initialGcode = savedLathe?.gcode ?? LATHE_EXERCISES[0].gcode;
       const initialStock = savedLathe?.stock ?? LATHE_EXERCISES[0].stock;
-      const initialSide = savedLathe?.turretSide ?? 'rear';
+      const initialSide: LatheTurretSide = 'rear';
       const initialXMode = savedLathe?.xProgrammingMode ?? 'diameter';
       const initialMat = ISO_MATERIALS.find((m) => m.id === initialStock.materialId) ?? ISO_MATERIALS[0];
       const initialMachine = { ...baseLathe, turretSide: initialSide, xProgrammingMode: initialXMode };
@@ -304,7 +304,6 @@ export function App() {
       if (savedLathe) {
         setLatheGcode(initialGcode);
         setLatheStock(initialStock);
-        setTurretSide(initialSide);
         setXProgrammingMode(initialXMode);
         if (savedLathe.exerciseId) setLatheExerciseId(savedLathe.exerciseId);
       }
@@ -512,9 +511,8 @@ export function App() {
         compileCurrent(mill3xGcode, baseMill3x, next.stock, mat);
       }
     } else {
-      const nextMachine = { ...baseLathe, turretSide: next.turretSide, xProgrammingMode: next.xProgrammingMode };
+      const nextMachine = { ...baseLathe, turretSide: 'rear' as const, xProgrammingMode: next.xProgrammingMode };
       setLatheStock(next.stock);
-      setTurretSide(next.turretSide);
       setXProgrammingMode(next.xProgrammingMode);
       compileCurrent(latheGcode, nextMachine, next.stock, mat);
     }
@@ -830,7 +828,7 @@ export function App() {
                       <div className="flex justify-between gap-2">
                         <span>{s.panels.project.turretLabel}:</span>
                         <span className="font-semibold">
-                          {turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort} ·{' '}
+                          {s.leftPanel.rearShort} ·{' '}
                           {xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
                         </span>
                       </div>
