@@ -30,7 +30,7 @@
   - `millToolMeshBuilder.ts`: geometrías helicoidales paramétricas talladas reales para `T05` (broca bicolor 118°), `T02`/`T03` (4 filos), `T04` (punta esférica 2 filos), fresa de planear `T01` (5 plaquitas APKT TiN) y boquilla ER32 de 6 ranuras.
   - Anclaje y fijación: contrato `G43`/`G43.4` (`0.000 mm` de luz en brida CAT40), ram Z de 380 mm sujeto en carro X, sync inmediato en `setActiveTool()`, SMTC radial con puntal vertical y escuadra de brazo doble, placa de palpador/barril de contrapunto/volante con radios/servo BMT trasero en ST-20, y `views.rear = 'Posterior'` (`ViewCube.tsx`).
 
-- [x] **Torreta trasera fija + límites estrictos de cabina en Haas ST-20**:
+- [x] **Torreta trasera fija + límites estrictos de cabina en Haas ST-20 (`a57ee01`, Cloud Run `cnc-learning-sim-00009-p8r`)**:
   - Eliminada la opción `Delantera (front, VirtLabs)` en `StockSetupDialog.tsx` (ahora caja de solo lectura `Trasera · Bancada inclinada 35° (BMT-12)` + flecha `+X` fija hacia arriba), `App.tsx`, `persistence.ts` (auto-migración de `'front'` guardado en IndexedDB → `'rear'`), `latheMachineBuilder.ts` (eliminado `frontBedPedestal`, rotación bloqueada a `'rear'`) y `docs/USER_GUIDE.md`.
   - Cámara interior ampliada en `latheRigDimensions.ts` (`chamberRightZ >= 430`, `chamberBackZ = -420`, `chamberTopY = 332`, `slantRailYLocal = 368`, `indexerServoExtensionMm = 46`), carreras reales en `presets.ts` (`X: [-10, 110]`, `Z: [-200, 140]`), invariante `evaluateTurretEnclosureBounds()` cubriendo las **6 paredes + interferencia con carro Z** y topes físicos (*hard stops*) en `syncCarriageAndWays()`.
 
