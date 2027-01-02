@@ -18,7 +18,7 @@
   - 3 ejercicios 5 ejes sin colisiones (`umc750-3plus2-multiface`, `umc750-5x-simultaneous`, `umc750-pyramid-frustum`), 6/6 pruebas unitarias (`tests/unit/mill5x-simulation.test.ts`).
   - Extractor de isosuperficie suave *Surface Nets* (`millVoxelMeshBuilder.ts`), rig 3D Haas UMC-750 (`mill5xMachineBuilder.ts`) con torres trunnion gemelas, cuna basculante A, plato rotativo Ø210 mm C, prensa elevada, pórtico X/Y/Z, carrusel SMTC con 12 cavidades/portaherramientas CAT40, gabinete sellado sin solapes coplanares y panel NGC `UMC-750 · 5 EJES A/C · G43.4`.
   - Worker con `ArrayBuffer` Transferables (`sdf.buffer`, `surfaceState.buffer`), `FloatingDroPill` `X Y Z A° C°` e inspector `VoxelSliceCaliper` con deslizador Z en `MeasureCaliperDialog`.
-- [x] **Milestone 4 — Guía de usuario, atajos de teclado, persistencia por máquina y auditoría final**:
+- [x] **Milestone 4 — Guía de usuario, atajos de teclado, persistencia por máquina y auditoría final (`e34634c`, Cloud Run `cnc-learning-sim-00007-lzt`)**:
   - Modal accesible `src/features/user-guide/UserGuideModal.tsx` (`<dialog closedby="any">` con fallback, 5 pestañas en fila única `.cad-tablist`: *Inicio rápido*, *Máquinas*, *G-code e ISO*, *Ecuaciones y Medir 2D*, *Atajos*) + botón `Guía` (`HelpCircle`) en `TopBar.tsx` + textos en `src/i18n/es.ts`.
   - Manual completo en repositorio: `docs/USER_GUIDE.md`.
   - Atajos globales en `src/app/App.tsx` (desactivados dentro de inputs/selects/textarea y otros modales): `Space`, `←/→`, `R`, `1–4` (`activeViewSignal`), `?` (`UserGuideModal`).

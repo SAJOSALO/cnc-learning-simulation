@@ -21,7 +21,7 @@ Documentación operativa persistente del despliegue de producción en **Google C
 | Escalado / arranque | `--max=1` · `--no-cpu-boost` (`startup-cpu-boost: 'false'`) |
 | Acceso | Público (`--allow-unauthenticated`) |
 | Etiqueta | `managed-by=antigravity` |
-| Última revisión verificada | `cnc-learning-sim-00006-z2h` (HTTP `200`, 2027-01-02; redespliegue Milestone 4 en curso) |
+| Última revisión verificada | `cnc-learning-sim-00007-lzt` (HTTP `200`, 2027-01-02) |
 
 ---
 
@@ -95,7 +95,8 @@ lsof -ti :5173 | xargs kill -9 2>/dev/null || true
 
 | Revisión | Fecha (UTC) | Estado | Contenido principal |
 | --- | --- | --- | --- |
-| `cnc-learning-sim-00006-z2h` | 2027-01-02 08:45 | Activa (`100%`) | Milestone 3: Fresadora CNC 5 ejes A/C Trunnion Haas UMC-750, SDF 3D `Int16Array`, Surface Nets, SMTC 12 cavidades CAT40, TCPC `G43.4` y Z-slice SDF (`60d4ead`). |
+| `cnc-learning-sim-00007-lzt` | 2027-01-02 10:02 | Activa (`100%`) | Milestone 4: Guía de usuario en app (`UserGuideModal`), `docs/USER_GUIDE.md`, atajos de teclado (`Space`, `←/→`, `R`, `1–4`, `?`), IndexedDB independiente por máquina y auditoría visual multimáquina (`e34634c`). |
+| `cnc-learning-sim-00006-z2h` | 2027-01-02 08:45 | Lista | Milestone 3: Fresadora CNC 5 ejes A/C Trunnion Haas UMC-750, SDF 3D `Int16Array`, Surface Nets, SMTC 12 cavidades CAT40, TCPC `G43.4` y Z-slice SDF (`60d4ead`). |
 | `cnc-learning-sim-00005-4vx` | 2027-01-02 06:35 | Lista | Milestone 2: Fresadora CNC 3 ejes Haas VF-2, heightfield 2.5D continuo, herramental CAT40, SMTC 20 estaciones, prensa Kurt D688 y UI multimáquina (`e34aad7`). |
 | `cnc-learning-sim-00004-md4` | 2027-01-02 06:10 | Lista | Milestone 1: Torno Haas ST-20 con bancada/guías/guardas grounded, gabinete sellado, chip auger en mm reales y graduaciones `T06` corregidas (`2594330`). |
 | `cnc-learning-sim-00003-dzh` | 2026-12-26 23:05 | Lista | Remoción progresiva continua (`ADVANCE_TIME`), velocidades `0.25×–10×`, herramental de catálogo `T01`–`T06` (broca helicoidal bicolor `T05`, plaquitas con agujero pasante y rompevirutas, lama CoroCut `T03`, `16ER AG60` `T04`, barra `S16Q-SCLCR 09` `T06`). |
