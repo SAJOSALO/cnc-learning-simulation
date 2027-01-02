@@ -23,7 +23,7 @@
   - Manual completo en repositorio: `docs/USER_GUIDE.md`.
   - Atajos globales en `src/app/App.tsx` (desactivados dentro de inputs/selects/textarea y otros modales): `Space`, `←/→`, `R`, `1–4` (`activeViewSignal`), `?` (`UserGuideModal`).
   - Persistencia independiente en `IndexedDB` (`src/app/persistence.ts`): claves `latest-lathe-state`, `latest-mill3x-state`, `latest-mill5x-state`, validación defensiva e hidratación paralela protegida con `hydratedRef`.
-- [x] **Renovación fotorrealista (cero niebla, aceros brillantes, brocas talladas y anclaje `CAT40` `0.000 mm`)**:
+- [x] **Renovación fotorrealista (`428db03`, Cloud Run `cnc-learning-sim-00008-drv`)**:
   - `studioEnvironment.ts`: `scene.fog = null`, entorno HDR procedural industrial (`PMREMGenerator` blur `0.0`), luces calibradas en mm (`bias: -0.0005`, `normalBias: 0.6`), `studio` por defecto en `App.tsx` y render idle-aware (`markDirty`, `shadowMap.autoUpdate = false`, throttling 160 ms) en `ViewportController.ts`.
   - Materiales `MeshPhysicalMaterial` + mapas `1024×1024` (`turningMaterial.ts`, `millingMaterial.ts`, `industrialTextures.ts`, `isoMaterials.ts`, `chipParticleSystem.ts`) y `EdgesGeometry` (`LineSegments`) para `rawGhostMesh` sin rayas ni diagonales.
   - Alta resolución: `profileDzMm: 0.10` (torno, 640 estaciones + UVs polares), `cellSizeMm: 0.45` (VF-2, UVs planos), `voxelSizeMm: 1.1` (UMC-750 Surface Nets, UVs triplanares).
