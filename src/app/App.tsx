@@ -15,6 +15,7 @@ import { ViewportCanvas } from '@/components/viewport/ViewportCanvas';
 import type { ViewportVisibilityFlags } from '@/components/viewport/FloatingViewportControls';
 import type { RenderQualityPreset } from '@/components/viewport/scene-look/studioEnvironment';
 import type {
+  QuickCameraView,
   ViewportController,
   ViewportInteractionTool,
   ViewportToolMotionState,
@@ -46,9 +47,15 @@ import { EquationDictionaryPanel } from '@/features/equation-dictionary/Equation
 import { MachineSelectorModal } from '@/features/machine-selector/MachineSelectorModal';
 import { StockSetupDialog } from '@/features/stock-setup/StockSetupDialog';
 import { ToolLibraryDialog } from '@/features/tool-library/ToolLibraryDialog';
+import { UserGuideModal } from '@/features/user-guide/UserGuideModal';
 import { useStrings } from '@/i18n';
 import type { CompiledPlanSummary, WorkerRequest, WorkerResponse } from '@/workers/protocol';
-import { loadWorkspaceState, saveWorkspaceState } from './persistence';
+import {
+  loadMillWorkspaceState,
+  loadWorkspaceState,
+  saveMillWorkspaceState,
+  saveWorkspaceState,
+} from './persistence';
 import { transientBridge } from './transientStore';
 
 const DRAWER_WIDTH_KEY = 'cnc-sim-drawer-width';
@@ -159,6 +166,7 @@ export function App() {
   const [tailstockMode, setTailstockMode] = useState<TailstockMode>('auto');
   const [autoCamera, setAutoCamera] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
+  const [activeViewSignal, setActiveViewSignal] = useState<{ view: QuickCameraView; nonce: number } | null>(null);
   const [visibility, setVisibility] = useState<ViewportVisibilityFlags>({
     stock: true,
     toolpaths: true,
@@ -175,6 +183,8 @@ export function App() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [measureOpen, setMeasureOpen] = useState(false);
   const [machineModalOpen, setMachineModalOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const hydratedRef = useRef(false);
 
   const analyticsToToolState = useCallback(
     (a: ManufacturingAnalytics | null, st: StockSpec): ViewportToolMotionState => ({
@@ -279,20 +289,36 @@ export function App() {
     };
 
     void (async () => {
-      const saved = await loadWorkspaceState();
-      const initialGcode = saved?.gcode ?? LATHE_EXERCISES[0].gcode;
-      const initialStock = saved?.stock ?? LATHE_EXERCISES[0].stock;
-      const initialSide = saved?.turretSide ?? 'rear';
-      const initialXMode = saved?.xProgrammingMode ?? 'diameter';
+      const [savedLathe, savedMill3x, savedMill5x] = await Promise.all([
+        loadWorkspaceState(),
+        loadMillWorkspaceState('mill-3-axis'),
+        loadMillWorkspaceState('mill-5-axis'),
+      ]);
+      const initialGcode = savedLathe?.gcode ?? LATHE_EXERCISES[0].gcode;
+      const initialStock = savedLathe?.stock ?? LATHE_EXERCISES[0].stock;
+      const initialSide = savedLathe?.turretSide ?? 'rear';
+      const initialXMode = savedLathe?.xProgrammingMode ?? 'diameter';
       const initialMat = ISO_MATERIALS.find((m) => m.id === initialStock.materialId) ?? ISO_MATERIALS[0];
       const initialMachine = { ...baseLathe, turretSide: initialSide, xProgrammingMode: initialXMode };
 
-      if (saved) {
+      if (savedLathe) {
         setLatheGcode(initialGcode);
         setLatheStock(initialStock);
         setTurretSide(initialSide);
         setXProgrammingMode(initialXMode);
+        if (savedLathe.exerciseId) setLatheExerciseId(savedLathe.exerciseId);
       }
+      if (savedMill3x) {
+        setMill3xGcode(savedMill3x.gcode);
+        setMill3xStock(savedMill3x.stock);
+        if (savedMill3x.exerciseId) setMill3xExerciseId(savedMill3x.exerciseId);
+      }
+      if (savedMill5x) {
+        setMill5xGcode(savedMill5x.gcode);
+        setMill5xStock(savedMill5x.stock);
+        if (savedMill5x.exerciseId) setMill5xExerciseId(savedMill5x.exerciseId);
+      }
+      hydratedRef.current = true;
 
       reqIdRef.current += 1;
       worker.postMessage({
@@ -317,6 +343,7 @@ export function App() {
 
   // Persist lathe workspace to IndexedDB (debounced)
   useEffect(() => {
+    if (!hydratedRef.current) return;
     const t = window.setTimeout(() => {
       void saveWorkspaceState({
         gcode: latheGcode,
@@ -324,11 +351,40 @@ export function App() {
         turretSlots,
         turretSide,
         xProgrammingMode,
+        exerciseId: latheExerciseId,
         updatedAt: Date.now(),
       });
     }, 600);
     return () => window.clearTimeout(t);
-  }, [latheGcode, latheStock, turretSlots, turretSide, xProgrammingMode]);
+  }, [latheGcode, latheStock, turretSlots, turretSide, xProgrammingMode, latheExerciseId]);
+
+  // Persist VF-2 3-axis workspace to IndexedDB (debounced)
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const t = window.setTimeout(() => {
+      void saveMillWorkspaceState('mill-3-axis', {
+        gcode: mill3xGcode,
+        stock: mill3xStock,
+        exerciseId: mill3xExerciseId,
+        updatedAt: Date.now(),
+      });
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [mill3xGcode, mill3xStock, mill3xExerciseId]);
+
+  // Persist UMC-750 5-axis workspace to IndexedDB (debounced)
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const t = window.setTimeout(() => {
+      void saveMillWorkspaceState('mill-5-axis', {
+        gcode: mill5xGcode,
+        stock: mill5xStock,
+        exerciseId: mill5xExerciseId,
+        updatedAt: Date.now(),
+      });
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [mill5xGcode, mill5xStock, mill5xExerciseId]);
 
   useEffect(() => {
     try {
@@ -486,14 +542,73 @@ export function App() {
     postToWorker({ type: 'STEP_BACKWARD', requestId: reqIdRef.current });
   };
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     isPlayingRef.current = false;
     setIsPlaying(false);
     inFlightAdvanceRef.current = false;
     simTimeRef.current = 0;
     reqIdRef.current += 1;
     postToWorker({ type: 'RESET', requestId: reqIdRef.current });
-  };
+  }, [postToWorker]);
+
+  // Global keyboard shortcuts (disabled inside editable fields or other open modal dialogs)
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditable(e.target)) return;
+
+      const openDialog = document.querySelector('dialog[open]');
+      const isGuideDialog = openDialog?.id === 'user-guide-dialog';
+      if (openDialog && !isGuideDialog) return;
+
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setGuideOpen((v) => !v);
+        return;
+      }
+
+      if (openDialog) return;
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        inFlightAdvanceRef.current = false;
+        reqIdRef.current += 1;
+        postToWorker({ type: 'STEP_BACKWARD', requestId: reqIdRef.current });
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        inFlightAdvanceRef.current = false;
+        reqIdRef.current += 1;
+        postToWorker({ type: 'STEP_FORWARD', requestId: reqIdRef.current });
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        handleReset();
+      } else if (e.key === '1') {
+        setActiveViewSignal({ view: 'general', nonce: Date.now() });
+      } else if (e.key === '2') {
+        setActiveViewSignal({ view: 'cut', nonce: Date.now() });
+      } else if (e.key === '3') {
+        setActiveViewSignal({ view: 'front', nonce: Date.now() });
+      } else if (e.key === '4') {
+        setActiveViewSignal({ view: 'top', nonce: Date.now() });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleReset, postToWorker]);
 
   const handleSeekSegment = (idx: number) => {
     isPlayingRef.current = false;
@@ -564,6 +679,7 @@ export function App() {
         onOpenSetup={() => setSetupOpen(true)}
         onOpenTools={() => setToolsOpen(true)}
         onOpenMeasure={() => setMeasureOpen(true)}
+        onOpenGuide={() => setGuideOpen(true)}
         onChangeQuality={setQuality}
         onToggleDrawer={() => {
           if (drawerOpen && drawerFullscreen) {
@@ -604,6 +720,7 @@ export function App() {
             onControllerReady={(ctrl) => {
               viewportCtrlRef.current = ctrl;
             }}
+            activeViewSignal={activeViewSignal}
             fitSignal={fitSignal}
           />
 
@@ -906,6 +1023,7 @@ export function App() {
         onSelectMachine={handleSelectMachine}
         onClose={() => setMachineModalOpen(false)}
       />
+      <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

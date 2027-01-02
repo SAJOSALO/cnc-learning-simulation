@@ -1,5 +1,6 @@
 import {
   Cpu,
+  HelpCircle,
   PanelRightClose,
   PanelRightOpen,
   Ruler,
@@ -18,6 +19,7 @@ export interface TopBarProps {
   onOpenSetup: () => void;
   onOpenTools: () => void;
   onOpenMeasure: () => void;
+  onOpenGuide: () => void;
   onChangeQuality: (preset: RenderQualityPreset) => void;
   onToggleDrawer: () => void;
 }
@@ -31,6 +33,7 @@ export function TopBar({
   onOpenSetup,
   onOpenTools,
   onOpenMeasure,
+  onOpenGuide,
   onChangeQuality,
   onToggleDrawer,
 }: TopBarProps) {
@@ -72,6 +75,16 @@ export function TopBar({
         <button type="button" onClick={onOpenMeasure} className={btnClass} title={s.toolbar.measure}>
           <Ruler className="h-3.5 w-3.5 text-[#475569]" />
           <span className="hidden lg:inline">{s.toolbar.measure}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          className={btnClass}
+          title={s.toolbar.guideTitle}
+          aria-label={s.toolbar.guideTitle}
+        >
+          <HelpCircle className="h-3.5 w-3.5 text-[#475569]" />
+          <span className="hidden lg:inline">{s.toolbar.guideButton}</span>
         </button>
 
         <span className="mx-1 hidden h-4 w-px shrink-0 bg-[#e2e8f0] sm:block" aria-hidden="true" />

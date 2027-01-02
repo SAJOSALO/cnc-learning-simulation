@@ -31,6 +31,8 @@ export const es = {
     panelOpen: 'Panel',
     panelClose: 'Ocultar panel',
     machineSelectorTitle: 'Cambiar máquina',
+    guideButton: 'Guía',
+    guideTitle: 'Guía de usuario (?)',
   },
   drawer: {
     label: 'Panel de configuración y análisis',
@@ -186,6 +188,7 @@ export const es = {
     toolsTitle: 'Torreta y validador ISO 1832 / ISO 5608',
     measureTitle: 'Calibrador de medición 2D',
     machineTitle: 'Selector de máquina CNC',
+    guideTitle: 'Guía de usuario',
   },
 } as const;
 
