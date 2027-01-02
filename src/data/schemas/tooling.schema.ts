@@ -97,7 +97,42 @@ export const TurretSlotSchema = z.object({
   specialToolId: z.string().optional(),
 });
 
+export const MillToolKindSchema = z.enum([
+  'face-mill',
+  'flat-endmill',
+  'ball-endmill',
+  'drill',
+  'chamfer-mill',
+]);
+
+export const MillToolSpecSchema = z.object({
+  id: z.string().min(1),
+  station: z.number().int().min(1).max(20),
+  name: z.string().min(1),
+  isoLabel: z.string().min(1),
+  kind: MillToolKindSchema,
+  /** Cutting diameter (mm) — ISO 13399 DC */
+  DC: z.number().positive(),
+  /** Maximum depth of cut / flute length (mm) — ISO 13399 APMX */
+  APMX: z.number().positive(),
+  /** Projection length from CAT40 gauge line to tool tip (mm) */
+  OAL: z.number().positive(),
+  /** Flute / insert count — ISO 13399 Z */
+  Z: z.number().int().min(1).max(16),
+  /** Corner radius (mm) — ISO 13399 RE */
+  RE: z.number().nonnegative().default(0),
+  /** Drill point angle in degrees (e.g. 118°) */
+  pointAngleDeg: z.number().positive().max(180).optional(),
+  /** Shank / arbor diameter (mm) */
+  shankDiameterMm: z.number().positive(),
+  holderType: z.literal('CAT40'),
+  coatingColorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  notes: z.string().default(''),
+});
+
 export type InsertSpec = z.infer<typeof InsertSpecSchema>;
 export type ToolHolderSpec = z.infer<typeof ToolHolderSpecSchema>;
 export type SpecialLatheToolSpec = z.infer<typeof SpecialLatheToolSpecSchema>;
 export type TurretSlot = z.infer<typeof TurretSlotSchema>;
+export type MillToolKind = z.infer<typeof MillToolKindSchema>;
+export type MillToolSpec = z.infer<typeof MillToolSpecSchema>;

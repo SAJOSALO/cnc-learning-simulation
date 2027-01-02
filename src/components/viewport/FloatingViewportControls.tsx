@@ -29,6 +29,7 @@ export interface ViewportVisibilityFlags {
 }
 
 export interface FloatingViewportControlsProps {
+  machineKind?: 'lathe' | 'mill-3-axis' | 'mill-5-axis';
   interactionTool: ViewportInteractionTool;
   sectionEnabled: boolean;
   visibility: ViewportVisibilityFlags;
@@ -41,6 +42,7 @@ export interface FloatingViewportControlsProps {
 }
 
 export function FloatingViewportControls({
+  machineKind = 'lathe',
   interactionTool,
   sectionEnabled,
   visibility,
@@ -170,31 +172,33 @@ export function FloatingViewportControls({
           })}
         </div>
 
-        <div className="mt-2 border-t border-[#e2e8f0] pt-2">
-          <div className="mb-1 px-1 text-[10px] font-semibold tracking-wider text-[#64748b] uppercase">
-            {s.toolbar.tailstock}
+        {machineKind === 'lathe' && (
+          <div className="mt-2 border-t border-[#e2e8f0] pt-2">
+            <div className="mb-1 px-1 text-[10px] font-semibold tracking-wider text-[#64748b] uppercase">
+              {s.toolbar.tailstock}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                ['auto', s.toolbar.tailstockAuto],
+                ['engaged', s.toolbar.tailstockEngaged],
+                ['retracted', s.toolbar.tailstockRetracted],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onChangeTailstockMode(mode)}
+                  className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    tailstockMode === mode
+                      ? 'bg-[#eff6ff] text-[#1d4ed8] ring-1 ring-[#bfdbfe]'
+                      : 'bg-[#f8fafc] text-[#475569] hover:bg-[#f1f5f9]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-1">
-            {([
-              ['auto', s.toolbar.tailstockAuto],
-              ['engaged', s.toolbar.tailstockEngaged],
-              ['retracted', s.toolbar.tailstockRetracted],
-            ] as const).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => onChangeTailstockMode(mode)}
-                className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                  tailstockMode === mode
-                    ? 'bg-[#eff6ff] text-[#1d4ed8] ring-1 ring-[#bfdbfe]'
-                    : 'bg-[#f8fafc] text-[#475569] hover:bg-[#f1f5f9]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

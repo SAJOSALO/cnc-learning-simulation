@@ -1,20 +1,42 @@
 /// <reference lib="webworker" />
-import { LatheSimulationController } from '@/engine/simulation-controller';
+import {
+  LatheSimulationController,
+  Mill3AxisSimulationController,
+} from '@/engine/simulation-controller';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
-let controller: LatheSimulationController | null = null;
+type AnySimController = LatheSimulationController | Mill3AxisSimulationController;
+
+let controller: AnySimController | null = null;
+
+function collectTransferables(workpiece: WorkpieceRenderPayload): Transferable[] {
+  const out: Transferable[] = [];
+  if (workpiece.kind === 'lathe-profile') {
+    out.push(
+      workpiece.rExt.buffer,
+      workpiece.rInt.buffer,
+      workpiece.surfaceState.buffer,
+      workpiece.lastFeed.buffer,
+    );
+  } else if (workpiece.kind === 'heightfield-chunks') {
+    for (const c of workpiece.chunks) {
+      out.push(c.heights.buffer, c.surfaceState.buffer);
+    }
+  } else if (workpiece.kind === 'voxel-chunks') {
+    for (const c of workpiece.chunks) {
+      out.push(c.sdf.buffer);
+    }
+  }
+  return out;
+}
 
 function postState(type: 'STATE', requestId: number, moved: boolean, continuous = false): void {
   if (!controller) return;
   const workpiece = controller.getRenderPayload(true);
   const analytics = controller.getAnalytics();
   const msg: WorkerResponse = { type, requestId, analytics, workpiece, moved, continuous };
-  self.postMessage(msg, [
-    workpiece.rExt.buffer,
-    workpiece.rInt.buffer,
-    workpiece.surfaceState.buffer,
-    workpiece.lastFeed.buffer,
-  ]);
+  self.postMessage(msg, collectTransferables(workpiece));
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
@@ -22,15 +44,31 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   try {
     switch (req.type) {
       case 'COMPILE': {
-        controller = new LatheSimulationController({
-          gcode: req.payload.gcode,
-          machine: req.payload.machine,
-          stock: req.payload.stock,
-          material: req.payload.material,
-          turretSlots: req.payload.turretSlots,
-          profileDzMm: 0.15,
-          checkpointInterval: 8,
-        });
+        const { machine, stock, gcode, material, turretSlots, millTools } = req.payload;
+        if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
+          controller = new Mill3AxisSimulationController({
+            gcode,
+            machine,
+            stock,
+            material,
+            tools: millTools,
+            cellSizeMm: 0.9,
+            checkpointInterval: 8,
+          });
+        } else if (stock.kind === 'cylinder') {
+          controller = new LatheSimulationController({
+            gcode,
+            machine,
+            stock,
+            material,
+            turretSlots: turretSlots ?? [],
+            profileDzMm: 0.15,
+            checkpointInterval: 8,
+          });
+        } else {
+          throw new Error(`Configuración incompatible: máquina ${machine.kind} con bruto ${stock.kind}.`);
+        }
+
         const workpiece = controller.getRenderPayload(true);
         const msg: WorkerResponse = {
           type: 'COMPILED',
@@ -45,12 +83,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           analytics: controller.getAnalytics(),
           workpiece,
         };
-        self.postMessage(msg, [
-          workpiece.rExt.buffer,
-          workpiece.rInt.buffer,
-          workpiece.surfaceState.buffer,
-          workpiece.lastFeed.buffer,
-        ]);
+        self.postMessage(msg, collectTransferables(workpiece));
         break;
       }
       case 'STEP_FORWARD': {

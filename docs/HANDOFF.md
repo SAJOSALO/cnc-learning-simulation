@@ -1,30 +1,24 @@
 # HANDOFF — Estado del Proyecto CNC Learning & Simulation
 
-> Última actualización: **Milestone 1 (Torno Haas ST-20 — grounding, librea y barrenado T06)** completado y verificado visualmente en navegador. Siguen **Milestones 2 (Haas VF-2 3 ejes)**, **3 (Haas UMC-750 5 ejes A/C)** y **4 (Guía de usuario, atajos y auditoría final)**.
+> Última actualización: **Milestone 1 (Haas ST-20 Torno CNC)** y **Milestone 2 (Haas VF-2 Fresadora 3 Ejes)** completados, verificados visualmente en navegador y listos para producción. Siguen **Milestone 3 (Haas UMC-750 5 Ejes Trunnion A/C)** y **Milestone 4 (Guía de usuario, atajos, IndexedDB multimáquina y auditoría final)**.
 
 ## Hitos completados
-- [x] **Fundación Headless & Visor 3D CAD (Fases 1A–2)**:
-  - Frontera headless estricta (`eslint.config.js` + `headless-boundary.test.ts`).
-  - Cinemática `toolToMcs`/`workpieceToMcs` lista para 2X/3X/5X A/C (`src/engine/kinematics/kinematicModel.ts`).
-  - Rotaciones puras $\det(M)=+1$ en `src/engine/kinematics/isoToThree.ts` (torno `rear`/`front`, fresado).
-  - Parser `rs274-ngc+lathe-iso` v0.1, `CNC-IR`, `motion-planner`, remoción dual `r_ext(z)`/`r_int(z)` continua y progresiva (`ADVANCE_TIME` en Web Worker Transferables), colisiones, checkpoints deterministas, 10 ecuaciones Groover/Boothroyd con KaTeX y laboratorio What-If.
-  - UI tipo VirtLabs (`TopBar`, `RightInspectorDrawer`, `FloatingViewportControls`, `FloatingDroPill`), español con siglas CNC universales en `src/i18n/es.ts`.
-  - Documentación persistente de despliegue Google Cloud Run (`docs/DEPLOYMENT.md`).
-- [x] **Milestone 1 — Torno CNC Haas ST-20 (grounding físico, librea y utilería T01–T06)**:
-  - Cámara ampliada (`chamberBackZ = -385`, `chamberRightZ >= 390`, `chamberTopY = 300`, `slantRailYLocal = 335`) con invariante headless `evaluateTurretEnclosureBounds()` (`latheRigDimensions.ts`, 18/18 tests).
-  - Librea Haas ST-20 en gabinete y LCD (`ST-20 · TORNO CNC · G54`, franjas rojas `#c81e24`, techo sellado, volante `MPG · JOG`, luces LED interiores cálidas).
-  - Cero piezas flotantes: bancada monolítica de fundición (`rearMonolith` / `frontBedPedestal`), guías lineales Z + husillo a bolas siempre visibles, guardas telescópicas Z/X dinámicas, carro Z (`zSaddleGroup`) con 4 patines y servomotor X, placa X empernada al cabezal BMT.
-  - Transportador helicoidal de virutas (*chip auger*) en mm reales (`520 mm` base, escala proporcional sin deformar el radio del tubo) alojado limpiamente dentro del canal inferior.
-  - Escala láser y graduaciones `10–50 mm` / `S16Q-SCLCR 09` en barra de mandrinar `T06` corregidas (fila única derecha, sin solapamiento, relación de aspecto cilíndrica corregida).
-  - Verificación en navegador: **0 errores JS/WebGL**, gabinete trasero/lateral 100 % sellado, auger contenido en canal, `T06` legible.
+- [x] **Milestone 1 — Torno CNC Haas ST-20 (`2594330`, Cloud Run `cnc-learning-sim-00004-md4`)**:
+  - Cámara ampliada con invariante headless `evaluateTurretEnclosureBounds()`, bancada monolítica, guías Z/X, guardas telescópicas, carro Z, transportador helicoidal de virutas (*chip auger*) en mm reales, librea Haas ST-20, escala láser `T06` corregida.
+- [x] **Milestone 2 — Fresadora CNC Vertical 3 Ejes Haas VF-2**:
+  - Núcleo headless `rs274-ngc+mill-iso` v0.1 (`millIr.ts`, `millParser.ts` con `G20/G21`, `G17`, `G2/G3`, `G43`, `G80/G81/G83`, `M6 Txx`, conservación de nombres descriptivos `OP1/OP2/OP3`, diagnósticos explícitos).
+  - Planificador 3D (`millMotionPlanner.ts`), remoción continua heightfield 2.5D (`MillHeightfieldProfile` anti-tunneling), colisiones (`VISE_COLLISION`, `RAPID_IN_MATERIAL`, `SPINDLE_OFF_CUT`, `AXIS_LIMIT_EXCEEDED`), `Mill3AxisSimulationController` con checkpoints y `advanceToTime()`.
+  - 8 fórmulas de fresado Groover/Boothroyd (`milling.*`, total **18 fórmulas** registradas), 5 herramientas CAT40 (`T01`–`T05`), 3 ejercicios (`vf2-pocket-holes`, `vf2-island-contour`, `vf2-ballnose-channels`).
+  - Mesher sólido watertight (`millHeightfieldMeshBuilder.ts` — asignación exacta de vértices de pared sin shards ni voladizos), herramental CAT40 realista (`millToolMeshBuilder.ts`: face mill 5 insertos APKT, fresas helicoidales plana/esférica, broca helicoidal bicolor), rig Haas VF-2 sellado con columna, SMTC 20 estaciones, mesa ranura T, prensa Kurt D688, puertas corredizas, panel NGC + MPG y vista `Superior` despejada.
+  - Worker y UI multimáquina (`MachineSelectorModal` activo, `StockSetupDialog` bloque + prensa, `ToolLibraryDialog` CAT40 + SVG, `MeasureCaliperDialog` Z-map 2D, `TelemetryPanel`/`EquationDictionaryPanel` fresado, `FloatingDroPill` `X Y Z`).
+  - Limpieza de `optionalGlbUrl` en `presets.ts` (eliminó 403/404 muertos).
 
-## Resultados reales de verificación (Milestone 1)
+## Resultados reales de verificación (Milestone 2)
 - `npm run lint` → **0 errores**
-- `npx vitest run` → **9/9 archivos, 51/51 pruebas en verde**
+- `npx vitest run` → **10/10 archivos, 57/57 pruebas en verde**
 - `npm run build` → **0 errores** (`tsc -b && vite build`)
-- Despliegue activo Cloud Run: `https://cnc-learning-sim-606741242552.us-east1.run.app` (proyecto `vital-spring-v4flp`, región `us-east1`, Starter Tier).
+- QA visual navegador (7/7 checks en verde): **0 errores JS/WebGL**, 0 shards negros en `t=0`, gabinete sellado sin hueco ni z-fighting, `Corte` y `Superior` limpios, `Medir 2D` sin crestas residuales, etiquetas `OP1/OP2/OP3` correctas, ida y vuelta `ST-20 ↔ VF-2` limpia.
 
 ## Pendiente en ejecución autónoma (`/goal`)
-- [ ] **Milestone 2 — Fresadora CNC 3 ejes (Haas VF-2)**: parser `rs274-ngc+mill-iso`, remoción heightfield 2.5D continua, colisiones, fórmulas `milling.*`, 5 herramientas CAT40, 3 ejercicios, rig 3D Haas VF-2, worker/UI multimáquina, tests, QA visual, push GitHub y deploy Cloud Run.
-- [ ] **Milestone 3 — Fresadora CNC 5 ejes A/C Trunnion (Haas UMC-750)**: SDF 3D `Int16Array` cuantizado + cápsula orientada, `G43.4` TCPC, Surface Nets por chunks, rig 3D Haas UMC-750 con trunnion basculante A/C, 3 ejercicios, tests, QA visual, push GitHub y deploy Cloud Run.
+- [ ] **Milestone 3 — Fresadora CNC 5 ejes A/C Trunnion (Haas UMC-750)**: SDF 3D `Int16Array` cuantizado + cápsula orientada, `G43.4` TCPC, Surface Nets por chunks, rig 3D Haas UMC-750 con torres trunnion / cuna A / plato C, 3 ejercicios, tests, QA visual, push GitHub y deploy Cloud Run.
 - [ ] **Milestone 4 — Guía de usuario, atajos, persistencia por máquina y auditoría final**: `UserGuideModal.tsx`, `docs/USER_GUIDE.md`, atajos (`Space`, `←/→`, `R`, `1–4`, `?`), IndexedDB por máquina, auditoría visual 3 máquinas, push GitHub y deploy final.

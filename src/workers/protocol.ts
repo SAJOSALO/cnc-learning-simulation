@@ -1,18 +1,19 @@
 import type { MachineProfile } from '@/data/schemas/machine.schema';
 import type { MaterialISO } from '@/data/schemas/material.schema';
-import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
-import type { TurretSlot } from '@/data/schemas/tooling.schema';
+import type { StockSpec } from '@/data/schemas/stock.schema';
+import type { MillToolSpec, TurretSlot } from '@/data/schemas/tooling.schema';
 import type { Diagnostic } from '@/engine/gcode-parser';
-import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { MotionSegment } from '@/engine/motion-planner';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 
 export interface SimulationCompilePayload {
   readonly gcode: string;
   readonly machine: MachineProfile;
-  readonly stock: CylinderStockSpec;
+  readonly stock: StockSpec;
   readonly material: MaterialISO;
-  readonly turretSlots: readonly TurretSlot[];
+  readonly turretSlots?: readonly TurretSlot[];
+  readonly millTools?: readonly MillToolSpec[];
 }
 
 export type WorkerRequest =
@@ -44,13 +45,13 @@ export type WorkerResponse =
       readonly requestId: number;
       readonly summary: CompiledPlanSummary;
       readonly analytics: ManufacturingAnalytics;
-      readonly workpiece: LatheProfilePayload;
+      readonly workpiece: WorkpieceRenderPayload;
     }
   | {
       readonly type: 'STATE';
       readonly requestId: number;
       readonly analytics: ManufacturingAnalytics;
-      readonly workpiece: LatheProfilePayload;
+      readonly workpiece: WorkpieceRenderPayload;
       readonly moved: boolean;
       readonly continuous?: boolean;
     }

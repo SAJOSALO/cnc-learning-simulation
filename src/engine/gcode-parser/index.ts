@@ -685,3 +685,5 @@ export function parseLatheGcode(source: string, options: ParseLatheOptions = {})
     hasErrors: diagnostics.some((d) => d.severity === 'error'),
   };
 }
+
+export * from './millParser';

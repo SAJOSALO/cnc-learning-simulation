@@ -3,7 +3,10 @@ import katex from 'katex';
 import { defaultFormulaRegistry, type FormulaEntry } from '@/engine/formulas';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 
+import type { MachineKind } from '@/engine/kinematics/frames';
+
 interface EquationDictionaryPanelProps {
+  machineKind?: MachineKind;
   analytics: ManufacturingAnalytics | null;
   focusedFormulaId: string | null;
   onClearFocus?: () => void;
@@ -21,11 +24,16 @@ function getLiveVariableValue(
     case 'telemetry.rpm': return analytics.rpm > 0 ? analytics.rpm : fallback;
     case 'telemetry.feedMmRev': return analytics.feedMmRev > 0 ? analytics.feedMmRev : fallback;
     case 'telemetry.feedRateMmMin': return analytics.feedRateMmMin > 0 ? analytics.feedRateMmMin : fallback;
+    case 'telemetry.feedPerToothMm': return analytics.feedPerToothMm && analytics.feedPerToothMm > 0 ? analytics.feedPerToothMm : fallback;
+    case 'telemetry.fluteCount': return analytics.fluteCount && analytics.fluteCount > 0 ? analytics.fluteCount : fallback;
+    case 'telemetry.radialEngagementMm': return analytics.radialEngagementMm && analytics.radialEngagementMm > 0 ? analytics.radialEngagementMm : fallback;
+    case 'telemetry.cutLengthMm': return analytics.cutLengthMm && analytics.cutLengthMm > 0 ? analytics.cutLengthMm : fallback;
     case 'telemetry.depthOfCutMm': return analytics.depthOfCutMm > 0 ? analytics.depthOfCutMm : fallback;
     case 'telemetry.noseRadiusMm': return analytics.noseRadiusMm > 0 ? analytics.noseRadiusMm : fallback;
     case 'telemetry.kcMpa': return analytics.kcMpa > 0 ? analytics.kcMpa : fallback;
     case 'telemetry.estimatedCuttingPowerKw': return analytics.estimatedCuttingPowerKw > 0 ? analytics.estimatedCuttingPowerKw : fallback;
     case 'telemetry.machineEfficiency': return analytics.machineEfficiency > 0 ? analytics.machineEfficiency : fallback;
+    case 'telemetry.instantMrrCm3Min': return analytics.instantMrrCm3Min > 0 ? analytics.instantMrrCm3Min : fallback;
     case 'telemetry.d0Mm': return analytics.activeDiameterMm + analytics.depthOfCutMm * 2 || fallback;
     case 'telemetry.dfMm': return analytics.activeDiameterMm || fallback;
     default: return fallback;
@@ -62,10 +70,11 @@ function KatexFormula({ latex }: { latex: string }) {
 }
 
 export function EquationDictionaryPanel({
+  machineKind = 'lathe',
   analytics,
   focusedFormulaId,
 }: EquationDictionaryPanelProps) {
-  const formulas = useMemo(() => defaultFormulaRegistry.listByMachine('lathe'), []);
+  const formulas = useMemo(() => defaultFormulaRegistry.listByMachine(machineKind), [machineKind]);
   const [selectedId, setSelectedId] = useState<string>(focusedFormulaId ?? formulas[0].id);
   const [whatIfMode, setWhatIfMode] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, Record<string, number>>>({});
@@ -73,8 +82,10 @@ export function EquationDictionaryPanel({
   useEffect(() => {
     if (focusedFormulaId) {
       setSelectedId(focusedFormulaId);
+    } else if (!formulas.some((f) => f.id === selectedId)) {
+      setSelectedId(formulas[0].id);
     }
-  }, [focusedFormulaId]);
+  }, [focusedFormulaId, formulas, selectedId]);
 
   const activeFormula = formulas.find((f) => f.id === selectedId) ?? formulas[0];
 

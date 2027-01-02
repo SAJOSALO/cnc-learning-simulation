@@ -33,6 +33,20 @@ export interface MotionSegment {
   readonly maxRpmLimit?: number;
   /** Optional intermediate arc samples (radial X, axial Z) including start and end */
   readonly pathPoints?: readonly { readonly x: number; readonly z: number }[];
+  // Optional 3-axis / 5-axis milling coordinates (WCS mm / rad)
+  readonly startY?: number;
+  readonly endY?: number;
+  readonly startA?: number;
+  readonly endA?: number;
+  readonly startC?: number;
+  readonly endC?: number;
+  readonly pathPoints3d?: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly a?: number;
+    readonly c?: number;
+  }[];
 }
 
 export interface MotionPlanOptions {
@@ -458,3 +472,5 @@ export function planLatheMotion(program: CncIrProgram, options: MotionPlanOption
     warnings,
   };
 }
+
+export * from './millMotionPlanner';

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { transientBridge } from '@/app/transientStore';
-import type { XProgrammingMode } from '@/engine/kinematics/frames';
+import type { MachineKind, XProgrammingMode } from '@/engine/kinematics/frames';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 import { useStrings } from '@/i18n';
 
 export interface FloatingDroPillProps {
+  machineKind?: MachineKind;
   axisFrame: 'WCS' | 'MCS';
   xProgrammingMode: XProgrammingMode;
   wcsOffsetZ: number;
@@ -13,6 +14,7 @@ export interface FloatingDroPillProps {
 }
 
 export function FloatingDroPill({
+  machineKind = 'lathe',
   axisFrame,
   xProgrammingMode,
   wcsOffsetZ,
@@ -29,9 +31,11 @@ export function FloatingDroPill({
     });
   }, []);
 
-  const rawXRad = snap?.currentXRadMm ?? 0;
+  const isLathe = machineKind === 'lathe';
+  const rawX = snap?.currentXRadMm ?? 0;
+  const rawY = snap?.currentYMm ?? 0;
   const rawZ = snap?.currentZMm ?? 0;
-  const dispX = xProgrammingMode === 'diameter' ? rawXRad * 2 : rawXRad;
+  const dispX = isLathe && xProgrammingMode === 'diameter' ? rawX * 2 : rawX;
   const dispZ = axisFrame === 'MCS' ? rawZ + wcsOffsetZ : rawZ;
   const rpm = snap?.rpm ?? 0;
   const spinning = snap?.spindleDir !== 'off' && rpm > 0;
@@ -53,10 +57,16 @@ export function FloatingDroPill({
       <div className="flex items-center gap-2 text-[11px] tabular-nums">
         <span className="inline-flex items-baseline gap-1">
           <span className="font-semibold text-[#ef4444]">
-            {xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+            {isLathe ? (xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode) : 'X'}
           </span>
           <span className="font-mono-code font-medium text-[#0f172a]">{dispX.toFixed(3)}</span>
         </span>
+        {!isLathe && (
+          <span className="inline-flex items-baseline gap-1">
+            <span className="font-semibold text-[#16a34a]">Y</span>
+            <span className="font-mono-code font-medium text-[#0f172a]">{rawY.toFixed(3)}</span>
+          </span>
+        )}
         <span className="inline-flex items-baseline gap-1">
           <span className="font-semibold text-[#3b82f6]">Z</span>
           <span className="font-mono-code font-medium text-[#0f172a]">{dispZ.toFixed(3)}</span>

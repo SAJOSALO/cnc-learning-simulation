@@ -1,13 +1,21 @@
 import { Play } from 'lucide-react';
-import { LATHE_EXERCISES } from '@/data/exercises/latheExercises';
 import type { Diagnostic } from '@/engine/gcode-parser';
 import { useStrings } from '@/i18n';
+
+export interface ExerciseListItem {
+  readonly id: string;
+  readonly title: string;
+  readonly difficulty: string;
+}
 
 interface GcodeEditorPanelProps {
   gcode: string;
   onChange: (next: string) => void;
   onCompile: () => void;
   onSelectExercise: (exerciseId: string) => void;
+  exercises: readonly ExerciseListItem[];
+  selectedExerciseId?: string;
+  dialectTag: string;
   activeLine: number;
   diagnostics: readonly Diagnostic[];
 }
@@ -17,6 +25,9 @@ export function GcodeEditorPanel({
   onChange,
   onCompile,
   onSelectExercise,
+  exercises,
+  selectedExerciseId,
+  dialectTag,
   activeLine,
   diagnostics,
 }: GcodeEditorPanelProps) {
@@ -33,11 +44,11 @@ export function GcodeEditorPanel({
         </label>
         <select
           id="gcode-exercise-select"
+          value={selectedExerciseId ?? exercises[0]?.id ?? ''}
           onChange={(e) => e.target.value && onSelectExercise(e.target.value)}
-          defaultValue={LATHE_EXERCISES[0].id}
           className="min-w-0 flex-1 rounded-md border border-[#cbd5e1] bg-white px-2 py-1.5 text-[11px] font-medium text-[#0f172a]"
         >
-          {LATHE_EXERCISES.map((ex) => (
+          {exercises.map((ex) => (
             <option key={ex.id} value={ex.id}>
               [{ex.difficulty}] {ex.title}
             </option>
@@ -87,7 +98,7 @@ export function GcodeEditorPanel({
       </div>
 
       <div className="text-[10px] text-[#64748b]">
-        {gp.dialectNote}: <span className="font-medium text-[#334155]">{s.dialectTag}</span>
+        {gp.dialectNote}: <span className="font-medium text-[#334155]">{dialectTag}</span>
       </div>
     </div>
   );

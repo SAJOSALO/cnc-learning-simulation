@@ -1,4 +1,4 @@
-import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 
 /**
@@ -9,13 +9,13 @@ import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 type Listener = () => void;
 
 class TransientSimulationBridge {
-  latestWorkpiece: LatheProfilePayload | null = null;
+  latestWorkpiece: WorkpieceRenderPayload | null = null;
   latestAnalytics: ManufacturingAnalytics | null = null;
   private listeners = new Set<Listener>();
   private lastEmit = 0;
   private pendingTimer: number | null = null;
 
-  push(workpiece: LatheProfilePayload, analytics: ManufacturingAnalytics, immediate = false): void {
+  push(workpiece: WorkpieceRenderPayload, analytics: ManufacturingAnalytics, immediate = false): void {
     this.latestWorkpiece = workpiece;
     this.latestAnalytics = analytics;
     const now = performance.now();

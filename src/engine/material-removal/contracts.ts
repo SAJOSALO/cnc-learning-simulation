@@ -29,11 +29,17 @@ export interface HeightfieldChunksPayload {
   readonly kind: 'heightfield-chunks';
   readonly chunkSize: number;
   readonly cellSizeMm: number;
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  readonly nx: number;
+  readonly ny: number;
   readonly revision: number;
   readonly chunks: readonly {
     readonly cx: number;
     readonly cy: number;
     readonly heights: Float32Array;
+    readonly surfaceState: Uint8Array;
   }[];
 }
 

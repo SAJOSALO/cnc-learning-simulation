@@ -4,3 +4,4 @@ export * from './mat4';
 export * from './isoToThree';
 export * from './kinematicModel';
 export * from './latheRigDimensions';
+export * from './millRigDimensions';

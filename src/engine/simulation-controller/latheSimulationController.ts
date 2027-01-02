@@ -64,6 +64,22 @@ export interface ManufacturingAnalytics {
   readonly activeIsoGroup: 'P' | 'M' | 'K' | 'N' | 'S' | 'H';
   readonly activeToolRole: string;
   readonly pathPoints?: readonly { readonly x: number; readonly z: number }[];
+  // Optional milling / 5-axis extensions (backwards compatible with lathe)
+  readonly machineKind?: 'lathe' | 'mill-3-axis' | 'mill-5-axis';
+  readonly currentYMm?: number;
+  readonly currentADeg?: number;
+  readonly currentCDeg?: number;
+  readonly feedPerToothMm?: number;
+  readonly radialEngagementMm?: number;
+  readonly fluteCount?: number;
+  readonly cutLengthMm?: number;
+  readonly pathPoints3d?: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly a?: number;
+    readonly c?: number;
+  }[];
 }
 
 interface SimulationCheckpoint {

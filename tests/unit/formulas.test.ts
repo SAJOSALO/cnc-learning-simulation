@@ -63,9 +63,9 @@ describe('Registro ejecutable de ecuaciones de torneado (Groover / Boothroyd)', 
     expect(pm.value).toBeCloseTo(3.0, 6);
   });
 
-  it('todas las 10 fórmulas tienen metadatos obligatorios completos', () => {
+  it('todas las fórmulas registradas tienen metadatos obligatorios completos', () => {
     const all = defaultFormulaRegistry.listAll();
-    expect(all.length).toBe(10);
+    expect(all.length).toBe(18);
     for (const f of all) {
       expect(f.latex.length).toBeGreaterThan(3);
       expect(f.reference.length).toBeGreaterThan(5);

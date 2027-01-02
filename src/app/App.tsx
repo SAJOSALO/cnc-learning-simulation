@@ -20,19 +20,22 @@ import type {
   ViewportToolMotionState,
 } from '@/components/viewport/ViewportController';
 import {
+  DEFAULT_MILL_TOOLS,
   DEFAULT_TURRET_SLOTS,
   ISO_MATERIALS,
   LATHE_EXERCISES,
   MACHINE_PRESETS,
+  MILL_3X_EXERCISES,
   resolveHolderById,
   resolveInsertById,
+  resolveMillToolByStation,
   resolveSpecialToolById,
 } from '@/data';
-import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
+import type { BlockStockSpec, CylinderStockSpec, StockSpec } from '@/data/schemas/stock.schema';
 import type { Diagnostic } from '@/engine/gcode-parser';
 import type { LatheTurretSide, XProgrammingMode } from '@/engine/kinematics/frames';
 import type { TailstockMode } from '@/engine/kinematics/latheRigDimensions';
-import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { ManufacturingAnalytics } from '@/engine/simulation-controller';
 import { MeasureCaliperDialog } from '@/features/analytics/MeasureCaliperDialog';
 import { TelemetryPanel } from '@/features/analytics/TelemetryPanel';
@@ -66,18 +69,39 @@ function getInitialDrawerWidth(): number {
 export function App() {
   const s = useStrings();
   const baseLathe = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'lathe-cnc-2x')!, []);
+  const baseMill3x = useMemo(() => MACHINE_PRESETS.find((m) => m.id === 'mill-cnc-3x')!, []);
 
+  const [activeMachineId, setActiveMachineId] = useState<'lathe-cnc-2x' | 'mill-cnc-3x'>('lathe-cnc-2x');
+
+  // Per-machine preserved states in memory
   const [turretSide, setTurretSide] = useState<LatheTurretSide>(baseLathe.turretSide ?? 'rear');
   const [xProgrammingMode, setXProgrammingMode] = useState<XProgrammingMode>(baseLathe.xProgrammingMode ?? 'diameter');
-  const [stock, setStock] = useState<CylinderStockSpec>(LATHE_EXERCISES[0].stock);
-  const [gcode, setGcode] = useState<string>(LATHE_EXERCISES[0].gcode);
+  const [latheStock, setLatheStock] = useState<CylinderStockSpec>(LATHE_EXERCISES[0].stock);
+  const [latheGcode, setLatheGcode] = useState<string>(LATHE_EXERCISES[0].gcode);
+  const [latheExerciseId, setLatheExerciseId] = useState<string>(LATHE_EXERCISES[0].id);
+
+  const [mill3xStock, setMill3xStock] = useState<BlockStockSpec>(MILL_3X_EXERCISES[0].stock);
+  const [mill3xGcode, setMill3xGcode] = useState<string>(MILL_3X_EXERCISES[0].gcode);
+  const [mill3xExerciseId, setMill3xExerciseId] = useState<string>(MILL_3X_EXERCISES[0].id);
+
   const [turretSlots] = useState(DEFAULT_TURRET_SLOTS);
+  const [millTools] = useState(DEFAULT_MILL_TOOLS);
   const [axisFrame, setAxisFrame] = useState<'WCS' | 'MCS'>('WCS');
 
+  const isMill = activeMachineId === 'mill-cnc-3x';
   const machine = useMemo(
-    () => ({ ...baseLathe, turretSide, xProgrammingMode }),
-    [baseLathe, turretSide, xProgrammingMode],
+    () =>
+      isMill
+        ? baseMill3x
+        : { ...baseLathe, turretSide, xProgrammingMode },
+    [isMill, baseMill3x, baseLathe, turretSide, xProgrammingMode],
   );
+  const stock: StockSpec = isMill ? mill3xStock : latheStock;
+  const gcode = isMill ? mill3xGcode : latheGcode;
+  const selectedExerciseId = isMill ? mill3xExerciseId : latheExerciseId;
+  const activeExercises = isMill ? MILL_3X_EXERCISES : LATHE_EXERCISES;
+  const activeDialectTag = isMill ? 'rs274-ngc+mill-iso v0.1' : s.dialectTag;
+
   const material = useMemo(
     () => ISO_MATERIALS.find((m) => m.id === stock.materialId) ?? ISO_MATERIALS[0],
     [stock.materialId],
@@ -92,12 +116,12 @@ export function App() {
   const isPlayingRef = useRef(false);
   const inFlightAdvanceRef = useRef(false);
   const lastUiSyncRef = useRef(0);
-  const stockRef = useRef(stock);
+  const stockRef = useRef<StockSpec>(stock);
   const summaryRef = useRef<CompiledPlanSummary | null>(null);
 
   const [summary, setSummary] = useState<CompiledPlanSummary | null>(null);
   const [analytics, setAnalytics] = useState<ManufacturingAnalytics | null>(null);
-  const [workpiece, setWorkpiece] = useState<LatheProfilePayload | null>(null);
+  const [workpiece, setWorkpiece] = useState<WorkpieceRenderPayload | null>(null);
   const [workerError, setWorkerError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -106,7 +130,7 @@ export function App() {
   summaryRef.current = summary;
   isPlayingRef.current = isPlaying;
 
-  // Layout & Drawer state (VirtLabs-inspired viewport-first shell)
+  // Layout & Drawer state
   const [drawerOpen, setDrawerOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   );
@@ -139,9 +163,10 @@ export function App() {
   const [machineModalOpen, setMachineModalOpen] = useState(false);
 
   const analyticsToToolState = useCallback(
-    (a: ManufacturingAnalytics | null, st: CylinderStockSpec): ViewportToolMotionState => ({
-      xRadMm: a?.currentXRadMm ?? st.diameter / 2 + 12,
-      zMm: a?.currentZMm ?? st.endAllowance + 20,
+    (a: ManufacturingAnalytics | null, st: StockSpec): ViewportToolMotionState => ({
+      xRadMm: a?.currentXRadMm ?? (st.kind === 'cylinder' ? st.diameter / 2 + 12 : 0),
+      yMm: a?.currentYMm ?? 0,
+      zMm: a?.currentZMm ?? (st.kind === 'cylinder' ? st.endAllowance + 20 : 60),
       station: a?.activeStation ?? 1,
       rpm: a?.rpm ?? 0,
       spindleOn: a?.spindleDir !== 'off' && (a?.rpm ?? 0) > 0,
@@ -177,13 +202,14 @@ export function App() {
           stock: nextStock,
           material: nextMaterial,
           turretSlots,
+          millTools,
         },
       });
     },
-    [gcode, machine, stock, material, turretSlots, postToWorker],
+    [gcode, machine, stock, material, turretSlots, millTools, postToWorker],
   );
 
-  // Mount Web Worker once and hydrate IndexedDB if available
+  // Mount Web Worker once and hydrate IndexedDB lathe state if available
   useEffect(() => {
     const worker = new Worker(new URL('../workers/simulation.worker.ts', import.meta.url), {
       type: 'module',
@@ -208,7 +234,6 @@ export function App() {
         latestAnalyticsRef.current = msg.analytics;
         transientBridge.push(msg.workpiece, msg.analytics, !msg.continuous);
 
-        // Zero-React-thrash direct imperative update straight to Three.js (30–60 Hz)
         viewportCtrlRef.current?.setWorkpiecePayload(msg.workpiece);
         viewportCtrlRef.current?.setToolState(analyticsToToolState(msg.analytics, stockRef.current));
 
@@ -247,8 +272,8 @@ export function App() {
       const initialMachine = { ...baseLathe, turretSide: initialSide, xProgrammingMode: initialXMode };
 
       if (saved) {
-        setGcode(initialGcode);
-        setStock(initialStock);
+        setLatheGcode(initialGcode);
+        setLatheStock(initialStock);
         setTurretSide(initialSide);
         setXProgrammingMode(initialXMode);
       }
@@ -263,6 +288,7 @@ export function App() {
           stock: initialStock,
           material: initialMat,
           turretSlots: DEFAULT_TURRET_SLOTS,
+          millTools: DEFAULT_MILL_TOOLS,
         },
       } satisfies WorkerRequest);
     })();
@@ -273,12 +299,12 @@ export function App() {
     };
   }, [baseLathe, analyticsToToolState]);
 
-  // Persist workspace to IndexedDB (debounced)
+  // Persist lathe workspace to IndexedDB (debounced)
   useEffect(() => {
     const t = window.setTimeout(() => {
       void saveWorkspaceState({
-        gcode,
-        stock,
+        gcode: latheGcode,
+        stock: latheStock,
         turretSlots,
         turretSide,
         xProgrammingMode,
@@ -286,9 +312,8 @@ export function App() {
       });
     }, 600);
     return () => window.clearTimeout(t);
-  }, [gcode, stock, turretSlots, turretSide, xProgrammingMode]);
+  }, [latheGcode, latheStock, turretSlots, turretSide, xProgrammingMode]);
 
-  // Persist drawer width preference
   useEffect(() => {
     try {
       window.localStorage.setItem(DRAWER_WIDTH_KEY, String(Math.round(drawerWidthPx)));
@@ -344,26 +369,65 @@ export function App() {
     };
   }, [isPlaying, speed, postToWorker]);
 
+  const handleSelectMachine = (nextId: string) => {
+    if (nextId !== 'lathe-cnc-2x' && nextId !== 'mill-cnc-3x') return;
+    if (nextId === activeMachineId) return;
+
+    setFocusedFormulaId(null);
+    setActiveMachineId(nextId);
+
+    const targetMachine =
+      nextId === 'mill-cnc-3x'
+        ? baseMill3x
+        : { ...baseLathe, turretSide, xProgrammingMode };
+    const targetStock: StockSpec = nextId === 'mill-cnc-3x' ? mill3xStock : latheStock;
+    const targetGcode = nextId === 'mill-cnc-3x' ? mill3xGcode : latheGcode;
+    const targetMat = ISO_MATERIALS.find((m) => m.id === targetStock.materialId) ?? ISO_MATERIALS[0];
+    setWorkpiece(null);
+    compileCurrent(targetGcode, targetMachine, targetStock, targetMat);
+  };
+
+  const handleChangeGcode = (next: string) => {
+    if (isMill) setMill3xGcode(next);
+    else setLatheGcode(next);
+  };
+
   const handleSelectExercise = (exerciseId: string) => {
-    const ex = LATHE_EXERCISES.find((e) => e.id === exerciseId);
-    if (!ex) return;
-    const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
-    setGcode(ex.gcode);
-    setStock(ex.stock);
-    compileCurrent(ex.gcode, machine, ex.stock, mat);
+    if (isMill) {
+      const ex = MILL_3X_EXERCISES.find((e) => e.id === exerciseId);
+      if (!ex) return;
+      const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
+      setMill3xExerciseId(ex.id);
+      setMill3xGcode(ex.gcode);
+      setMill3xStock(ex.stock);
+      compileCurrent(ex.gcode, machine, ex.stock, mat);
+    } else {
+      const ex = LATHE_EXERCISES.find((e) => e.id === exerciseId);
+      if (!ex) return;
+      const mat = ISO_MATERIALS.find((m) => m.id === ex.stock.materialId) ?? ISO_MATERIALS[0];
+      setLatheExerciseId(ex.id);
+      setLatheGcode(ex.gcode);
+      setLatheStock(ex.stock);
+      compileCurrent(ex.gcode, machine, ex.stock, mat);
+    }
   };
 
   const handleApplySetup = (next: {
-    stock: CylinderStockSpec;
+    stock: StockSpec;
     turretSide: LatheTurretSide;
     xProgrammingMode: XProgrammingMode;
   }) => {
     const mat = ISO_MATERIALS.find((m) => m.id === next.stock.materialId) ?? ISO_MATERIALS[0];
-    const nextMachine = { ...baseLathe, turretSide: next.turretSide, xProgrammingMode: next.xProgrammingMode };
-    setStock(next.stock);
-    setTurretSide(next.turretSide);
-    setXProgrammingMode(next.xProgrammingMode);
-    compileCurrent(gcode, nextMachine, next.stock, mat);
+    if (next.stock.kind === 'block') {
+      setMill3xStock(next.stock);
+      compileCurrent(mill3xGcode, baseMill3x, next.stock, mat);
+    } else {
+      const nextMachine = { ...baseLathe, turretSide: next.turretSide, xProgrammingMode: next.xProgrammingMode };
+      setLatheStock(next.stock);
+      setTurretSide(next.turretSide);
+      setXProgrammingMode(next.xProgrammingMode);
+      compileCurrent(latheGcode, nextMachine, next.stock, mat);
+    }
   };
 
   const handleExplainFormula = (formulaId: string) => {
@@ -418,8 +482,16 @@ export function App() {
     setVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const activeToolSlot = turretSlots.find((sl) => sl.station === (analytics?.activeStation ?? 1)) ?? turretSlots[0];
   const activeToolMeta = useMemo(() => {
+    const stNum = analytics?.activeStation ?? 1;
+    if (isMill) {
+      const tool = resolveMillToolByStation(stNum, millTools);
+      return {
+        title: `T${String(tool.station).padStart(2, '0')} · ${tool.name}`,
+        subtitle: `${tool.isoLabel} · ${tool.holderType}`,
+      };
+    }
+    const activeToolSlot = turretSlots.find((sl) => sl.station === stNum) ?? turretSlots[0];
     if (activeToolSlot.kind === 'iso-assembly') {
       const ins = resolveInsertById(activeToolSlot.insertId);
       const hld = resolveHolderById(activeToolSlot.holderId);
@@ -433,7 +505,7 @@ export function App() {
       title: `T${String(activeToolSlot.station).padStart(2, '0')} · ${spc?.name ?? activeToolSlot.label}`,
       subtitle: spc?.isoLabel ?? activeToolSlot.role,
     };
-  }, [activeToolSlot]);
+  }, [analytics?.activeStation, isMill, millTools, turretSlots]);
 
   const activeToolState = useMemo<ViewportToolMotionState>(
     () => analyticsToToolState(analytics, stock),
@@ -443,13 +515,12 @@ export function App() {
   const diagnostics: readonly Diagnostic[] = summary?.diagnostics ?? [];
   const totalTime = Math.max(0.01, summary?.totalDurationSec ?? 0.01);
   const currentTime = analytics?.cycleTimeSec ?? 0;
-  const wcsOffsetZ = 160;
+  const wcsOffsetZ = isMill ? 0 : 160;
   const issueCount =
     diagnostics.filter((d) => d.severity === 'error').length + (analytics?.collisionCount ?? 0);
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#f4f6f9] text-[#0f172a]">
-      {/* 1. Uncluttered 50px TopBar */}
       <TopBar
         machineLabel={`${machine.shortCode} / G54`}
         quality={quality}
@@ -468,7 +539,6 @@ export function App() {
         }}
       />
 
-      {/* 2. Main row: dominant 3D Viewport + collapsible/resizable/fullscreen Right Drawer */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#f4f6f9]">
           <ViewportCanvas
@@ -476,6 +546,7 @@ export function App() {
             stock={stock}
             material={material}
             turretSlots={turretSlots}
+            millTools={millTools}
             payload={workpiece}
             segments={summary?.segments ?? []}
             collisions={analytics?.collisions ?? []}
@@ -569,9 +640,12 @@ export function App() {
             gcode: (
               <GcodeEditorPanel
                 gcode={gcode}
-                onChange={setGcode}
+                onChange={handleChangeGcode}
                 onCompile={() => compileCurrent()}
                 onSelectExercise={handleSelectExercise}
+                exercises={activeExercises}
+                selectedExerciseId={selectedExerciseId}
+                dialectTag={activeDialectTag}
                 activeLine={analytics?.activeLine ?? 1}
                 diagnostics={diagnostics}
               />
@@ -596,16 +670,20 @@ export function App() {
                     <div className="flex justify-between gap-2">
                       <span>{s.panels.project.stockLabel}:</span>
                       <span className="font-semibold tabular-nums">
-                        Ø{stock.diameter} × {stock.length} / {stock.clampedLength} mm
+                        {stock.kind === 'block'
+                          ? `${stock.width} × ${stock.depth} × ${stock.height} mm`
+                          : `Ø${stock.diameter} × ${stock.length} / ${stock.clampedLength} mm`}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span>{s.panels.project.turretLabel}:</span>
-                      <span className="font-semibold">
-                        {turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort} ·{' '}
-                        {xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
-                      </span>
-                    </div>
+                    {!isMill && (
+                      <div className="flex justify-between gap-2">
+                        <span>{s.panels.project.turretLabel}:</span>
+                        <span className="font-semibold">
+                          {turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort} ·{' '}
+                          {xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -616,13 +694,12 @@ export function App() {
                   </button>
                 </div>
 
-                {/* Quick exercise cards */}
                 <div>
                   <div className="mb-2 text-[10px] font-semibold tracking-wider text-[#64748b] uppercase">
                     {s.panels.project.exercisesTitle}
                   </div>
                   <div className="space-y-1.5">
-                    {LATHE_EXERCISES.map((ex) => (
+                    {activeExercises.map((ex) => (
                       <button
                         key={ex.id}
                         type="button"
@@ -643,10 +720,15 @@ export function App() {
               </div>
             ),
             telemetry: (
-              <TelemetryPanel analytics={analytics} onExplainFormula={handleExplainFormula} />
+              <TelemetryPanel
+                machineKind={machine.kind}
+                analytics={analytics}
+                onExplainFormula={handleExplainFormula}
+              />
             ),
             equations: (
               <EquationDictionaryPanel
+                machineKind={machine.kind}
                 analytics={analytics}
                 focusedFormulaId={focusedFormulaId}
               />
@@ -662,7 +744,6 @@ export function App() {
         </RightInspectorDrawer>
       </div>
 
-      {/* 3. Always-visible 56px Bottom Playback Timeline */}
       <footer className="flex h-[var(--timeline-h)] w-full shrink-0 items-center gap-3 border-t border-[#e2e8f0] bg-white px-4">
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -707,7 +788,6 @@ export function App() {
           {currentTime.toFixed(1)}s / {totalTime.toFixed(1)}s
         </span>
 
-        {/* Segmented operation timeline bar */}
         <div className="relative flex h-6 min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-md bg-[#f1f5f9] px-0.5">
           {(summary?.operations ?? []).map((op) => {
             const leftPct = (op.startTimeSec / totalTime) * 100;
@@ -766,7 +846,6 @@ export function App() {
         </div>
       </footer>
 
-      {/* Native <dialog> Modals */}
       <StockSetupDialog
         open={setupOpen}
         stock={stock}
@@ -777,7 +856,9 @@ export function App() {
       />
       <ToolLibraryDialog
         open={toolsOpen}
+        machineKind={machine.kind}
         turretSlots={turretSlots}
+        millTools={millTools}
         onClose={() => setToolsOpen(false)}
       />
       <MeasureCaliperDialog
@@ -788,6 +869,7 @@ export function App() {
       <MachineSelectorModal
         open={machineModalOpen}
         activeMachineId={machine.id}
+        onSelectMachine={handleSelectMachine}
         onClose={() => setMachineModalOpen(false)}
       />
     </div>

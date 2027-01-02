@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MachineProfile } from '@/data/schemas/machine.schema';
 import type { MaterialISO } from '@/data/schemas/material.schema';
-import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
-import type { TurretSlot } from '@/data/schemas/tooling.schema';
+import type { StockSpec } from '@/data/schemas/stock.schema';
+import type { MillToolSpec, TurretSlot } from '@/data/schemas/tooling.schema';
 import type { CollisionEvent } from '@/engine/collision-detection/latheCollision';
 import type { TailstockMode } from '@/engine/kinematics/latheRigDimensions';
-import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { MotionSegment } from '@/engine/motion-planner';
 import { useStrings } from '@/i18n';
 import { FloatingDroPill } from './FloatingDroPill';
@@ -25,10 +25,11 @@ import {
 
 export interface ViewportCanvasProps {
   machine: MachineProfile;
-  stock: CylinderStockSpec;
+  stock: StockSpec;
   material: MaterialISO;
   turretSlots: readonly TurretSlot[];
-  payload: LatheProfilePayload | null;
+  millTools?: readonly MillToolSpec[];
+  payload: WorkpieceRenderPayload | null;
   segments: readonly MotionSegment[];
   collisions: readonly CollisionEvent[];
   activeToolState: ViewportToolMotionState;
@@ -66,6 +67,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     tipVisible: false,
     mmPerPx: 0.4,
     tipXRadMm: props.activeToolState.xRadMm,
+    tipYMm: props.activeToolState.yMm ?? 0,
     tipZMm: props.activeToolState.zMm,
   });
 
@@ -79,12 +81,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       stock: props.stock,
       material: props.material,
       turretSlots: props.turretSlots,
+      millTools: props.millTools,
       quality: props.quality,
       onHudUpdate: (next) => setHud(next),
     });
     controllerRef.current = ctrl;
     props.onControllerReady?.(ctrl);
-    ctrl.updateConfig(props.machine, props.stock, props.material, props.turretSlots);
     if (props.payload) ctrl.setWorkpiecePayload(props.payload);
     ctrl.setToolpaths(props.segments);
     ctrl.setCollisions(props.collisions);
@@ -103,8 +105,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, []);
 
   useEffect(() => {
-    controllerRef.current?.updateConfig(props.machine, props.stock, props.material, props.turretSlots);
-  }, [props.machine, props.stock, props.material, props.turretSlots]);
+    controllerRef.current?.updateConfig(
+      props.machine,
+      props.stock,
+      props.material,
+      props.turretSlots,
+      props.millTools,
+    );
+  }, [props.machine, props.stock, props.material, props.turretSlots, props.millTools]);
 
   useEffect(() => {
     if (props.isPlaying) return;
@@ -162,12 +170,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const scaleMm = rawMm < 15 ? 10 : rawMm < 28 ? 20 : rawMm < 40 ? 25 : rawMm < 80 ? 50 : 100;
   const scaleBarPx = Math.max(36, Math.min(110, scaleMm / Math.max(hud.mmPerPx, 0.01)));
 
+  const isLathe = props.machine.kind === 'lathe';
   const liveTipX = props.isPlaying ? hud.tipXRadMm : props.activeToolState.xRadMm;
+  const liveTipY = props.isPlaying ? (hud.tipYMm ?? 0) : (props.activeToolState.yMm ?? 0);
   const liveTipZ = props.isPlaying ? hud.tipZMm : props.activeToolState.zMm;
-  const xLabel =
-    props.machine.xProgrammingMode === 'diameter'
-      ? `Ø${(liveTipX * 2).toFixed(2)}`
-      : `X${liveTipX.toFixed(2)}`;
+  const tipBadgeText = isLathe
+    ? `${props.machine.xProgrammingMode === 'diameter' ? `Ø${(liveTipX * 2).toFixed(2)}` : `X${liveTipX.toFixed(2)}`} Z${liveTipZ.toFixed(2)}`
+    : `X${liveTipX.toFixed(2)} Y${liveTipY.toFixed(2)} Z${liveTipZ.toFixed(2)}`;
 
   return (
     <div ref={containerRef} className="relative h-full w-full min-h-0 min-w-0 overflow-hidden bg-[#f4f6f9]">
@@ -176,6 +185,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       {/* Top-left floating camera/layers bar + compact context note */}
       <div className="pointer-events-none absolute top-3 left-3 flex flex-col items-start gap-2">
         <FloatingViewportControls
+          machineKind={props.machine.kind}
           interactionTool={props.interactionTool}
           sectionEnabled={props.sectionEnabled}
           visibility={props.visibility}
@@ -189,9 +199,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
         <div className="rounded-lg border border-[#e2e8f0]/85 bg-white/80 px-2.5 py-1 text-[11px] backdrop-blur-xs">
           <span className="font-semibold text-[#0f172a]">
-            {props.machine.turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort}
-            {' · '}
-            {props.machine.xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+            {isLathe ? (
+              <>
+                {props.machine.turretSide === 'front' ? s.leftPanel.frontShort : s.leftPanel.rearShort}
+                {' · '}
+                {props.machine.xProgrammingMode === 'diameter' ? s.leftPanel.diameterMode : s.leftPanel.radiusMode}
+              </>
+            ) : (
+              props.machine.kind === 'mill-5-axis' ? '5X A/C · TCPC' : 'G17 · XY'
+            )}
           </span>
           <span className="mx-1.5 text-[#cbd5e1]">|</span>
           <span className="text-[#475569] tabular-nums">
@@ -214,13 +230,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           className="pointer-events-none absolute -translate-x-1/2 -translate-y-8 rounded-md border border-[#cbd5e1] bg-white/90 px-2 py-0.5 text-[10px] font-medium text-[#0f172a] shadow-xs tabular-nums"
           style={{ left: `${hud.tipScreenX}px`, top: `${hud.tipScreenY}px` }}
         >
-          {xLabel} Z{liveTipZ.toFixed(2)}
+          {tipBadgeText}
         </div>
       )}
 
       {/* Bottom-left floating DRO pill + subtle metric scale bar */}
       <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
         <FloatingDroPill
+          machineKind={props.machine.kind}
           axisFrame={props.axisFrame}
           xProgrammingMode={props.machine.xProgrammingMode ?? 'diameter'}
           wcsOffsetZ={props.wcsOffsetZ}

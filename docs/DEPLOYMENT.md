@@ -95,7 +95,8 @@ lsof -ti :5173 | xargs kill -9 2>/dev/null || true
 
 | Revisión | Fecha (UTC) | Estado | Contenido principal |
 | --- | --- | --- | --- |
-| `cnc-learning-sim-00003-dzh` | 2026-12-26 23:05 | Activa (`100%`) | Remoción progresiva continua (`ADVANCE_TIME`), velocidades `0.25×–10×`, herramental de catálogo `T01`–`T06` (broca helicoidal bicolor `T05`, plaquitas con agujero pasante y rompevirutas, lama CoroCut `T03`, `16ER AG60` `T04`, barra `S16Q-SCLCR 09` `T06`). |
+| `cnc-learning-sim-00004-md4` | 2027-01-02 06:10 | Activa (`100%`) | Milestone 1: Torno Haas ST-20 con bancada/guías/guardas grounded, gabinete sellado, chip auger en mm reales y graduaciones `T06` corregidas (`2594330`). |
+| `cnc-learning-sim-00003-dzh` | 2026-12-26 23:05 | Lista | Remoción progresiva continua (`ADVANCE_TIME`), velocidades `0.25×–10×`, herramental de catálogo `T01`–`T06` (broca helicoidal bicolor `T05`, plaquitas con agujero pasante y rompevirutas, lama CoroCut `T03`, `16ER AG60` `T04`, barra `S16Q-SCLCR 09` `T06`). |
 | `cnc-learning-sim-00002-7d4` | 2026-12-26 21:58 | Lista | Torno CNC bancada inclinada 35°, torreta BMT lateral de 12 estaciones, cabina exterior con puerta telescópica de 2 hojas. |
 | `cnc-learning-sim-00001-p9d` | 2026-12-26 20:24 | Lista | Despliegue inicial en Cloud Run (rediseño UI/UX). |
 

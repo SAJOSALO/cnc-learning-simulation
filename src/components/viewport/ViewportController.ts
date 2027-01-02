@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { MachineProfile } from '@/data/schemas/machine.schema';
 import type { MaterialISO } from '@/data/schemas/material.schema';
-import type { CylinderStockSpec } from '@/data/schemas/stock.schema';
-import type { TurretSlot } from '@/data/schemas/tooling.schema';
+import type { CylinderStockSpec, StockSpec } from '@/data/schemas/stock.schema';
+import type { MillToolSpec, TurretSlot } from '@/data/schemas/tooling.schema';
+import { DEFAULT_MILL_TOOLS } from '@/data/tools/millSeedTools';
 import type { CollisionEvent } from '@/engine/collision-detection/latheCollision';
 import { isoPointToThree } from '@/engine/kinematics/isoToThree';
 import {
@@ -13,12 +14,14 @@ import {
   type TailstockMode,
 } from '@/engine/kinematics/latheRigDimensions';
 import { computeChipVisualParams } from '@/engine/material-removal/chipModel';
-import type { LatheProfilePayload } from '@/engine/material-removal/contracts';
+import type { WorkpieceRenderPayload } from '@/engine/material-removal/contracts';
 import type { MotionSegment } from '@/engine/motion-planner';
 import { createChipParticleSystem, type ChipParticleSystemHandle } from './chipParticleSystem';
+import { buildMillHeightfieldGeometry } from './millHeightfieldMeshBuilder';
 import { createCoolantStreamSystem, type CoolantStreamHandle } from './scene-look/coolantStreamSystem';
 import { createInfiniteCadGrid } from './scene-look/infiniteGrid';
 import { createLatheMachineRig, type LatheMachineRig } from './scene-look/latheMachineBuilder';
+import { createMill3xMachineRig, type Mill3xMachineRig } from './scene-look/mill3xMachineBuilder';
 import {
   QUALITY_CONFIGS,
   setupStudioEnvironment,
@@ -39,12 +42,16 @@ export interface ViewportHudState {
   readonly tipVisible: boolean;
   readonly mmPerPx: number;
   readonly tipXRadMm: number;
+  readonly tipYMm?: number;
   readonly tipZMm: number;
 }
 
 export interface ViewportToolMotionState {
   readonly xRadMm: number;
+  readonly yMm?: number;
   readonly zMm: number;
+  readonly aDeg?: number;
+  readonly cDeg?: number;
   readonly station: number;
   readonly rpm: number;
   readonly spindleOn: boolean;
@@ -59,9 +66,10 @@ export interface ViewportToolMotionState {
 
 export interface ViewportSceneOptions {
   readonly machine: MachineProfile;
-  readonly stock: CylinderStockSpec;
+  readonly stock: StockSpec;
   readonly material: MaterialISO;
   readonly turretSlots: readonly TurretSlot[];
+  readonly millTools?: readonly MillToolSpec[];
   readonly quality: RenderQualityPreset;
   onHudUpdate?: (hud: ViewportHudState) => void;
 }
@@ -75,7 +83,7 @@ export class ViewportController {
   private readonly env: StudioEnvironmentHandle;
   private readonly grid: THREE.Mesh;
   private readonly materialSet: TurningMaterialSet;
-  private readonly machineRig: LatheMachineRig;
+  private readonly millWorkpieceMaterial: THREE.MeshStandardMaterial;
   private readonly toolpathOverlay: ToolpathOverlayHandle;
   private readonly chipSystem: ChipParticleSystemHandle;
   private readonly coolantSystem: CoolantStreamHandle;
@@ -83,13 +91,16 @@ export class ViewportController {
   private readonly wcsTriad: THREE.Group;
   private readonly resizeObserver: ResizeObserver;
 
+  private latheRig: LatheMachineRig | null = null;
+  private mill3xRig: Mill3xMachineRig | null = null;
   private workpieceMesh: THREE.Mesh | null = null;
   private rawGhostMesh: THREE.Mesh | null = null;
-  private lastPayload: LatheProfilePayload | null = null;
+  private lastPayload: WorkpieceRenderPayload | null = null;
   private currentMaterial: MaterialISO;
   private currentMachine: MachineProfile;
-  private currentStock: CylinderStockSpec;
+  private currentStock: StockSpec;
   private currentSlots: readonly TurretSlot[];
+  private currentMillTools: readonly MillToolSpec[];
   private currentQuality: RenderQualityPreset;
   private onHudUpdate?: (hud: ViewportHudState) => void;
 
@@ -102,6 +113,9 @@ export class ViewportController {
   private coolantActive = false;
   private showStock = true;
   private showMaterialRemoval = true;
+  private showMachine = true;
+  private showCabinet = true;
+  private showDoorOpen = true;
   private showChips = true;
   private tailstockMode: TailstockMode = 'auto';
   private autoCamera = false;
@@ -109,6 +123,7 @@ export class ViewportController {
   private tipWorld = new THREE.Vector3(0, 12, -16);
   private lastToolState: ViewportToolMotionState = {
     xRadMm: 32,
+    yMm: 0,
     zMm: 21,
     station: 1,
     rpm: 0,
@@ -128,6 +143,7 @@ export class ViewportController {
     this.currentMachine = options.machine;
     this.currentStock = options.stock;
     this.currentSlots = options.turretSlots;
+    this.currentMillTools = options.millTools ?? DEFAULT_MILL_TOOLS;
     this.currentQuality = options.quality;
     this.onHudUpdate = options.onHudUpdate;
 
@@ -141,8 +157,6 @@ export class ViewportController {
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(34, width / height, 0.5, 5000);
-    // Initial 'general' showcase view framing full Haas ST-20 CNC lathe cabinet
-    this.camera.position.set(420, 175, 1180);
 
     this.renderer.setSize(width, height, false);
     this.env = setupStudioEnvironment(this.scene, this.renderer, options.quality);
@@ -150,17 +164,21 @@ export class ViewportController {
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.target.set(-45, -55, -50);
     this.controls.minDistance = 24;
-    this.controls.maxDistance = 2200;
-    this.controls.update();
+    this.controls.maxDistance = 2400;
 
     this.grid = createInfiniteCadGrid(-362);
     this.scene.add(this.grid);
 
     this.materialSet = createTurningMaterialSet();
-    this.machineRig = createLatheMachineRig(options.machine, options.stock, options.turretSlots);
-    this.scene.add(this.machineRig.root);
+    this.millWorkpieceMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      metalness: 0.84,
+      roughness: 0.34,
+      side: THREE.FrontSide,
+      clipShadows: true,
+    });
 
     this.coolantSystem = createCoolantStreamSystem();
     this.scene.add(this.coolantSystem.group);
@@ -169,11 +187,10 @@ export class ViewportController {
     this.scene.add(this.chipSystem.group);
 
     this.toolpathOverlay = createToolpathOverlay();
-    this.scene.add(this.toolpathOverlay.group);
-
     this.wcsTriad = this.buildWcsTriad();
-    this.wcsTriad.rotation.x = getCuttingPlaneGroupRotationX(options.machine.turretSide ?? 'rear');
-    this.scene.add(this.wcsTriad);
+
+    this.mountRigForMachine(options.machine, options.stock);
+    this.setQuickView('general');
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -181,15 +198,91 @@ export class ViewportController {
     this.startLoop();
   }
 
+  private getActiveMountParent(): THREE.Object3D {
+    if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
+      return this.mill3xRig.workpieceMountGroup;
+    }
+    return this.scene;
+  }
+
+  private attachMountedObjects(parent: THREE.Object3D): void {
+    parent.add(this.toolpathOverlay.group);
+    parent.add(this.wcsTriad);
+    if (this.rawGhostMesh) parent.add(this.rawGhostMesh);
+    if (this.workpieceMesh) parent.add(this.workpieceMesh);
+  }
+
+  private disposeActiveRigs(): void {
+    // Detach shared overlays before disposing rig tree
+    this.scene.add(this.toolpathOverlay.group);
+    this.scene.add(this.wcsTriad);
+    if (this.rawGhostMesh) this.scene.add(this.rawGhostMesh);
+    if (this.workpieceMesh) this.scene.add(this.workpieceMesh);
+
+    if (this.latheRig) {
+      this.scene.remove(this.latheRig.root);
+      this.latheRig.dispose();
+      this.latheRig = null;
+    }
+    if (this.mill3xRig) {
+      this.scene.remove(this.mill3xRig.root);
+      this.mill3xRig.dispose();
+      this.mill3xRig = null;
+    }
+  }
+
+  private mountRigForMachine(machine: MachineProfile, stock: StockSpec): void {
+    this.disposeActiveRigs();
+    this.currentMachine = machine;
+    this.currentStock = stock;
+
+    if (machine.kind === 'mill-3-axis' && stock.kind === 'block') {
+      this.mill3xRig = createMill3xMachineRig(machine, stock, this.currentMillTools);
+      this.mill3xRig.root.visible = this.showMachine;
+      this.mill3xRig.setCabinetVisible(this.showCabinet);
+      this.mill3xRig.setDoorOpen(this.showDoorOpen);
+      this.scene.add(this.mill3xRig.root);
+      this.wcsTriad.rotation.set(0, 0, 0);
+      this.refreshWcsTriadArrows('mill-3-axis');
+    } else {
+      const cylStock: CylinderStockSpec =
+        stock.kind === 'cylinder'
+          ? stock
+          : { kind: 'cylinder', materialId: stock.materialId, diameter: 40, length: 100, clampedLength: 30, endAllowance: 1, innerDiameter: 0 };
+      this.latheRig = createLatheMachineRig(machine, cylStock, this.currentSlots);
+      this.latheRig.root.visible = this.showMachine;
+      this.latheRig.setCabinetVisible(this.showCabinet);
+      this.latheRig.setDoorOpen(this.showDoorOpen);
+      this.scene.add(this.latheRig.root);
+      this.wcsTriad.rotation.x = getCuttingPlaneGroupRotationX(machine.turretSide ?? 'rear');
+      this.refreshWcsTriadArrows('lathe');
+    }
+
+    this.attachMountedObjects(this.getActiveMountParent());
+    this.rebuildRawGhost(stock);
+  }
+
   private buildWcsTriad(): THREE.Group {
     const g = new THREE.Group();
+    g.name = 'wcs-triad';
+    return g;
+  }
+
+  private refreshWcsTriadArrows(kind: 'lathe' | 'mill-3-axis' | 'mill-5-axis'): void {
+    this.wcsTriad.clear();
     const makeArrow = (dir: THREE.Vector3, color: string) =>
       new THREE.ArrowHelper(dir.normalize(), new THREE.Vector3(0, 0, 0), 22, color, 5, 2.6);
-    // In cuttingPlaneGroup local coords: ISO +Z -> +X (blue), ISO +X -> +Y (red), ISO +Y -> +Z (green)
-    g.add(makeArrow(new THREE.Vector3(1, 0, 0), '#3b82f6'));
-    g.add(makeArrow(new THREE.Vector3(0, 1, 0), '#ef4444'));
-    g.add(makeArrow(new THREE.Vector3(0, 0, 1), '#22c55e'));
-    return g;
+    if (kind === 'lathe') {
+      // cuttingPlaneGroup local coords: ISO +Z -> +X (blue), ISO +X -> +Y (red), ISO +Y -> +Z (green)
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(1, 0, 0), '#3b82f6'));
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 1, 0), '#ef4444'));
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 0, 1), '#22c55e'));
+    } else {
+      // MILL_ISO_TO_THREE: ISO +X -> +X (red), ISO +Y -> -Z (green), ISO +Z -> +Y (blue)
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(1, 0, 0), '#ef4444'));
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 0, -1), '#22c55e'));
+      this.wcsTriad.add(makeArrow(new THREE.Vector3(0, 1, 0), '#3b82f6'));
+    }
   }
 
   private handleResize(): void {
@@ -201,108 +294,165 @@ export class ViewportController {
     this.renderer.setSize(width, height, false);
   }
 
-  private computeTipWorld(xRadMm: number, zMm: number, side: 'rear' | 'front'): THREE.Vector3 {
-    const rolled = applyLatheBedRoll(isoPointToThree({ x: xRadMm, y: 0, z: zMm }, 'lathe', side), side);
+  private computeTipWorld(xMm: number, yMm: number, zMm: number): THREE.Vector3 {
+    if (this.currentMachine.kind !== 'lathe') {
+      // On VF-2, active cut always sits directly beneath fixed spindle at world (0, zMm, 0)!
+      return new THREE.Vector3(0, zMm, 0);
+    }
+    const side = this.currentMachine.turretSide ?? 'rear';
+    const rolled = applyLatheBedRoll(isoPointToThree({ x: xMm, y: yMm, z: zMm }, 'lathe', side), side);
     return new THREE.Vector3(rolled.x, rolled.y, rolled.z);
   }
 
   updateConfig(
     machine: MachineProfile,
-    stock: CylinderStockSpec,
+    stock: StockSpec,
     material: MaterialISO,
     slots: readonly TurretSlot[],
+    millTools?: readonly MillToolSpec[],
   ): void {
-    const side = machine.turretSide ?? 'rear';
-    this.currentMachine = machine;
-    this.currentStock = stock;
+    const machineChanged = machine.kind !== this.currentMachine.kind || machine.id !== this.currentMachine.id;
     this.currentMaterial = material;
     this.currentSlots = slots;
-    this.machineRig.updateStockMount(stock);
-    this.machineRig.updateTurretSide(side);
-    this.wcsTriad.rotation.x = getCuttingPlaneGroupRotationX(side);
+    if (millTools) this.currentMillTools = millTools;
     this.chipSystem.reset();
+
+    if (machineChanged) {
+      this.lastPayload = null;
+      if (this.workpieceMesh) {
+        this.workpieceMesh.parent?.remove(this.workpieceMesh);
+        this.workpieceMesh.geometry.dispose();
+        this.workpieceMesh = null;
+      }
+      this.mountRigForMachine(machine, stock);
+      this.setQuickView('general');
+      return;
+    }
+
+    this.currentMachine = machine;
+    this.currentStock = stock;
+    if (machine.kind === 'lathe' && stock.kind === 'cylinder' && this.latheRig) {
+      const side = machine.turretSide ?? 'rear';
+      this.latheRig.updateStockMount(stock);
+      this.latheRig.updateTurretSide(side);
+      this.wcsTriad.rotation.x = getCuttingPlaneGroupRotationX(side);
+    } else if (machine.kind === 'mill-3-axis' && stock.kind === 'block' && this.mill3xRig) {
+      this.mill3xRig.updateStockMount(stock);
+    }
+
     this.rebuildRawGhost(stock);
     if (this.lastPayload) {
       this.setWorkpiecePayload(this.lastPayload);
     }
   }
 
-  private rebuildRawGhost(stock: CylinderStockSpec): void {
+  private rebuildRawGhost(stock: StockSpec): void {
     if (this.rawGhostMesh) {
-      this.scene.remove(this.rawGhostMesh);
+      this.rawGhostMesh.parent?.remove(this.rawGhostMesh);
       this.rawGhostMesh.geometry.dispose();
       (this.rawGhostMesh.material as THREE.Material).dispose();
       this.rawGhostMesh = null;
     }
-    const geo = new THREE.CylinderGeometry(stock.diameter / 2, stock.diameter / 2, stock.length, 40, 1, true);
-    geo.rotateZ(Math.PI / 2);
-    const centerZ = stock.endAllowance - stock.length / 2;
-    geo.translate(centerZ, 0, 0);
+
+    let geo: THREE.BufferGeometry;
+    if (stock.kind === 'block') {
+      geo = new THREE.BoxGeometry(stock.width, stock.height, stock.depth);
+      geo.translate(0, -stock.height / 2, 0);
+    } else {
+      geo = new THREE.CylinderGeometry(stock.diameter / 2, stock.diameter / 2, stock.length, 40, 1, true);
+      geo.rotateZ(Math.PI / 2);
+      const centerZ = stock.endAllowance - stock.length / 2;
+      geo.translate(centerZ, 0, 0);
+    }
+
     const mat = new THREE.MeshBasicMaterial({
       color: '#64748b',
       wireframe: true,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.14,
       depthWrite: false,
     });
     this.rawGhostMesh = new THREE.Mesh(geo, mat);
     this.rawGhostMesh.visible = this.showStock;
-    this.scene.add(this.rawGhostMesh);
+    this.getActiveMountParent().add(this.rawGhostMesh);
   }
 
-  setWorkpiecePayload(payload: LatheProfilePayload): void {
+  setWorkpiecePayload(payload: WorkpieceRenderPayload): void {
+    if (payload.kind === 'lathe-profile' && this.currentMachine.kind !== 'lathe') return;
+    if (payload.kind === 'heightfield-chunks' && this.currentMachine.kind !== 'mill-3-axis') return;
     this.lastPayload = payload;
-    const segs = QUALITY_CONFIGS[this.currentQuality].radialSegments;
-    const geo = buildWorkpieceGeometry(payload, this.currentMaterial, segs);
+
+    let geo: THREE.BufferGeometry;
+    let targetMat: THREE.Material;
+    if (payload.kind === 'lathe-profile') {
+      const segs = QUALITY_CONFIGS[this.currentQuality].radialSegments;
+      geo = buildWorkpieceGeometry(payload, this.currentMaterial, segs);
+      targetMat = this.materialSet.workpieceMaterial;
+    } else if (payload.kind === 'heightfield-chunks') {
+      geo = buildMillHeightfieldGeometry(payload, this.currentMaterial);
+      targetMat = this.millWorkpieceMaterial;
+    } else {
+      return;
+    }
 
     if (!this.workpieceMesh) {
-      this.workpieceMesh = new THREE.Mesh(geo, this.materialSet.workpieceMaterial);
+      this.workpieceMesh = new THREE.Mesh(geo, targetMat);
       this.workpieceMesh.castShadow = true;
       this.workpieceMesh.receiveShadow = true;
-      this.workpieceMesh.name = 'lathe-workpiece';
-      this.scene.add(this.workpieceMesh);
+      this.workpieceMesh.name = 'cnc-workpiece';
+      this.getActiveMountParent().add(this.workpieceMesh);
     } else {
       this.workpieceMesh.geometry.dispose();
       this.workpieceMesh.geometry = geo;
+      this.workpieceMesh.material = targetMat;
+      if (this.workpieceMesh.parent !== this.getActiveMountParent()) {
+        this.getActiveMountParent().add(this.workpieceMesh);
+      }
     }
-    this.workpieceMesh.rotation.x = this.sectionEnabled ? 0 : this.spindleAngle;
+
+    if (this.currentMachine.kind === 'lathe') {
+      this.workpieceMesh.rotation.x = this.sectionEnabled ? 0 : this.spindleAngle;
+    } else {
+      this.workpieceMesh.rotation.set(0, 0, 0);
+    }
     this.workpieceMesh.visible = this.showMaterialRemoval;
   }
 
   setToolpaths(segments: readonly MotionSegment[]): void {
-    this.toolpathOverlay.updatePaths(segments, this.currentMachine.turretSide ?? 'rear');
+    this.toolpathOverlay.updatePaths(segments, this.currentMachine.turretSide ?? 'rear', this.currentMachine.kind);
   }
 
   setCollisions(collisions: readonly CollisionEvent[]): void {
-    this.toolpathOverlay.updateCollisions(collisions, this.currentMachine.turretSide ?? 'rear');
+    this.toolpathOverlay.updateCollisions(collisions, this.currentMachine.turretSide ?? 'rear', this.currentMachine.kind);
   }
 
   setToolState(state: ViewportToolMotionState): void {
     this.lastToolState = state;
-    const side = this.currentMachine.turretSide ?? 'rear';
-    this.machineRig.setActiveTool(state.station, this.currentSlots);
-    this.machineRig.setToolPositionWcs(state.xRadMm, state.zMm, side);
     this.spindleRpm = state.rpm;
     this.spindleActive = state.spindleOn && state.rpm > 0;
     this.coolantActive = state.coolantOn;
 
-    this.tipWorld.copy(this.computeTipWorld(state.xRadMm, state.zMm, side));
-
-    const autoRetract = shouldAutoRetractTailstock(this.currentStock, state.activeToolRole);
-    this.machineRig.setTailstockTarget(!autoRetract, this.tailstockMode);
-  }
-
-  /** Direct zero-React-render position update used during smooth rAF playback interpolation. */
-  setInterpolatedTip(xRadMm: number, zMm: number): void {
-    const side = this.currentMachine.turretSide ?? 'rear';
-    this.machineRig.setToolPositionWcs(xRadMm, zMm, side);
-    this.tipWorld.copy(this.computeTipWorld(xRadMm, zMm, side));
+    if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
+      const y = state.yMm ?? 0;
+      this.mill3xRig.setActiveTool(state.station, this.currentMillTools);
+      this.mill3xRig.setPoseWcs(state.xRadMm, y, state.zMm);
+      this.tipWorld.copy(this.computeTipWorld(state.xRadMm, y, state.zMm));
+    } else if (this.latheRig && this.currentStock.kind === 'cylinder') {
+      const side = this.currentMachine.turretSide ?? 'rear';
+      this.latheRig.setActiveTool(state.station, this.currentSlots);
+      this.latheRig.setToolPositionWcs(state.xRadMm, state.zMm, side);
+      this.tipWorld.copy(this.computeTipWorld(state.xRadMm, 0, state.zMm));
+      const autoRetract = shouldAutoRetractTailstock(this.currentStock, state.activeToolRole);
+      this.latheRig.setTailstockTarget(!autoRetract, this.tailstockMode);
+    }
   }
 
   setTailstockMode(mode: TailstockMode): void {
     this.tailstockMode = mode;
-    const autoRetract = shouldAutoRetractTailstock(this.currentStock, this.lastToolState.activeToolRole);
-    this.machineRig.setTailstockTarget(!autoRetract, mode);
+    if (this.latheRig && this.currentStock.kind === 'cylinder') {
+      const autoRetract = shouldAutoRetractTailstock(this.currentStock, this.lastToolState.activeToolRole);
+      this.latheRig.setTailstockTarget(!autoRetract, mode);
+    }
   }
 
   setQuality(preset: RenderQualityPreset): void {
@@ -315,23 +465,18 @@ export class ViewportController {
   }
 
   setInteractionTool(tool: ViewportInteractionTool): void {
-    if (tool === 'pan') {
-      this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
-    } else {
-      this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
-    }
+    this.controls.mouseButtons.LEFT = tool === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
   }
 
   setSectionEnabled(enabled: boolean): void {
     this.sectionEnabled = enabled;
     const planes = enabled ? [this.sectionPlane] : [];
     this.materialSet.setClippingPlanes(planes);
-    if (enabled) {
-      this.machineRig.chuckGroup.rotation.x = 0;
-      if (this.workpieceMesh) this.workpieceMesh.rotation.x = 0;
-    } else {
-      this.machineRig.chuckGroup.rotation.x = this.spindleAngle;
-      if (this.workpieceMesh) this.workpieceMesh.rotation.x = this.spindleAngle;
+    this.millWorkpieceMaterial.clippingPlanes = planes;
+    this.millWorkpieceMaterial.needsUpdate = true;
+    if (this.latheRig) {
+      this.latheRig.chuckGroup.rotation.x = enabled ? 0 : this.spindleAngle;
+      if (this.workpieceMesh) this.workpieceMesh.rotation.x = enabled ? 0 : this.spindleAngle;
     }
   }
 
@@ -354,9 +499,21 @@ export class ViewportController {
       this.showMaterialRemoval = flags.materialRemoval;
       if (this.workpieceMesh) this.workpieceMesh.visible = flags.materialRemoval;
     }
-    if (flags.machine !== undefined) this.machineRig.root.visible = flags.machine;
-    if (flags.cabinet !== undefined) this.machineRig.setCabinetVisible(flags.cabinet);
-    if (flags.doorOpen !== undefined) this.machineRig.setDoorOpen(flags.doorOpen);
+    if (flags.machine !== undefined) {
+      this.showMachine = flags.machine;
+      if (this.latheRig) this.latheRig.root.visible = flags.machine;
+      if (this.mill3xRig) this.mill3xRig.root.visible = flags.machine;
+    }
+    if (flags.cabinet !== undefined) {
+      this.showCabinet = flags.cabinet;
+      this.latheRig?.setCabinetVisible(flags.cabinet);
+      this.mill3xRig?.setCabinetVisible(flags.cabinet);
+    }
+    if (flags.doorOpen !== undefined) {
+      this.showDoorOpen = flags.doorOpen;
+      this.latheRig?.setDoorOpen(flags.doorOpen);
+      this.mill3xRig?.setDoorOpen(flags.doorOpen);
+    }
     if (flags.collisions !== undefined) this.toolpathOverlay.setShowCollisions(flags.collisions);
     if (flags.chips !== undefined) {
       this.showChips = flags.chips;
@@ -369,29 +526,60 @@ export class ViewportController {
   }
 
   setQuickView(view: QuickCameraView): void {
-    switch (view) {
-      case 'general':
-        this.machineRig.setCutawayMode(false);
-        this.camera.position.set(420, 175, 1180);
-        this.controls.target.set(-45, -55, -50);
-        break;
-      case 'cut':
-        // Haas ST-20 interior cutaway framing probe, chuck, grounded Z/X ways, BMT turret & tailstock
-        this.machineRig.setCutawayMode(true);
-        this.camera.position.set(25, 38, 460);
-        this.controls.target.set(-30, 18, -35);
-        break;
-      case 'front':
-        // Elevated axial view clearing foreground tailstock to inspect 35° slant plane down spindle
-        this.machineRig.setCutawayMode(true);
-        this.camera.position.set(320, 165, 58);
-        this.controls.target.set(-20, 18, -38);
-        break;
-      case 'top':
-        this.machineRig.setCutawayMode(true);
-        this.camera.position.set(0, 520, 90);
-        this.controls.target.set(0, 0, -65);
-        break;
+    if (this.currentMachine.kind === 'mill-3-axis' && this.mill3xRig) {
+      switch (view) {
+        case 'general':
+          this.mill3xRig.setCutawayMode(false);
+          this.mill3xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(560, 260, 1080);
+          this.controls.target.set(0, -20, -40);
+          break;
+        case 'cut':
+          this.mill3xRig.setCutawayMode(true);
+          this.mill3xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(320, 220, 560);
+          this.controls.target.set(-30, 35, -45);
+          break;
+        case 'front':
+          this.mill3xRig.setCutawayMode(true);
+          this.mill3xRig.setHeadVisibleForTopView(true);
+          this.camera.position.set(0, 60, 420);
+          this.controls.target.set(0, 0, -10);
+          break;
+        case 'top':
+          this.mill3xRig.setCutawayMode(true);
+          this.mill3xRig.setHeadVisibleForTopView(false);
+          this.camera.position.set(0, 280, 18);
+          this.controls.target.set(0, -15, 0);
+          break;
+      }
+      this.controls.update();
+      return;
+    }
+
+    if (this.latheRig) {
+      switch (view) {
+        case 'general':
+          this.latheRig.setCutawayMode(false);
+          this.camera.position.set(420, 175, 1180);
+          this.controls.target.set(-45, -55, -50);
+          break;
+        case 'cut':
+          this.latheRig.setCutawayMode(true);
+          this.camera.position.set(25, 38, 460);
+          this.controls.target.set(-30, 18, -35);
+          break;
+        case 'front':
+          this.latheRig.setCutawayMode(true);
+          this.camera.position.set(320, 165, 58);
+          this.controls.target.set(-20, 18, -38);
+          break;
+        case 'top':
+          this.latheRig.setCutawayMode(true);
+          this.camera.position.set(0, 520, 90);
+          this.controls.target.set(0, 0, -65);
+          break;
+      }
     }
     this.controls.update();
   }
@@ -408,24 +596,40 @@ export class ViewportController {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
       this.lastFrameTime = now;
 
-      if (this.spindleActive && !this.sectionEnabled) {
-        const visualRadPerSec = Math.min(14, (this.spindleRpm / 120) * Math.PI * 0.45);
+      if (this.spindleActive) {
+        const visualRadPerSec = Math.min(18, (this.spindleRpm / 140) * Math.PI * 0.45);
         this.spindleAngle += visualRadPerSec * dt;
-        this.machineRig.chuckGroup.rotation.x = this.spindleAngle;
-        if (this.workpieceMesh) {
-          this.workpieceMesh.rotation.x = this.spindleAngle;
+        if (this.latheRig && !this.sectionEnabled) {
+          this.latheRig.chuckGroup.rotation.x = this.spindleAngle;
+          if (this.workpieceMesh) this.workpieceMesh.rotation.x = this.spindleAngle;
+        }
+        if (this.mill3xRig) {
+          this.mill3xRig.spindleRotor.rotation.y = this.spindleAngle;
         }
       }
 
-      this.machineRig.update(dt);
+      this.latheRig?.update(dt);
+      this.mill3xRig?.update(dt);
 
-      this.coolantSystem.update(
-        dt,
-        this.coolantActive && this.machineRig.root.visible,
-        this.machineRig.getNozzleTipPositions(),
-        this.tipWorld,
-        this.spindleActive,
-      );
+      const activeVisible = this.latheRig
+        ? this.latheRig.root.visible
+        : (this.mill3xRig?.root.visible ?? false);
+      const nozzles = this.latheRig
+        ? this.latheRig.getNozzleTipPositions()
+        : this.mill3xRig?.getNozzleTipPositions();
+      const trayY = this.latheRig
+        ? this.latheRig.getTrayFloorY()
+        : (this.mill3xRig?.getTrayFloorY() ?? -200);
+
+      if (nozzles) {
+        this.coolantSystem.update(
+          dt,
+          this.coolantActive && activeVisible,
+          nozzles,
+          this.tipWorld,
+          this.spindleActive,
+        );
+      }
 
       const chipParams = computeChipVisualParams({
         isCutting: this.lastToolState.isCutting,
@@ -443,12 +647,16 @@ export class ViewportController {
         chipParams,
         this.tipWorld,
         this.currentMachine.turretSide ?? 'rear',
-        this.machineRig.getTrayFloorY(),
+        trayY,
         this.showChips,
+        this.currentMachine.kind,
       );
 
       if (this.autoCamera) {
-        const target = new THREE.Vector3(this.tipWorld.x - 10, this.tipWorld.y * 0.35 + 8, this.tipWorld.z * 0.35);
+        const target =
+          this.currentMachine.kind === 'lathe'
+            ? new THREE.Vector3(this.tipWorld.x - 10, this.tipWorld.y * 0.35 + 8, this.tipWorld.z * 0.35)
+            : new THREE.Vector3(0, this.tipWorld.y * 0.3, 0);
         this.controls.target.lerp(target, Math.min(1, dt * 3.0));
       }
 
@@ -477,6 +685,7 @@ export class ViewportController {
           tipVisible: proj.z >= -1 && proj.z <= 1,
           mmPerPx,
           tipXRadMm: this.lastToolState.xRadMm,
+          tipYMm: this.lastToolState.yMm,
           tipZMm: this.lastToolState.zMm,
         });
       }
@@ -499,7 +708,8 @@ export class ViewportController {
     this.grid.geometry.dispose();
     (this.grid.material as THREE.Material).dispose();
     this.materialSet.dispose();
-    this.machineRig.dispose();
+    this.millWorkpieceMaterial.dispose();
+    this.disposeActiveRigs();
     this.coolantSystem.dispose();
     this.chipSystem.dispose();
     this.toolpathOverlay.dispose();

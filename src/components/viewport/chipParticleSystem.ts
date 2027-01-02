@@ -12,6 +12,7 @@ export interface ChipParticleSystemHandle {
     turretSide: 'rear' | 'front',
     trayY: number,
     visible: boolean,
+    machineKind?: 'lathe' | 'mill-3-axis' | 'mill-5-axis',
   ): void;
   reset(): void;
   dispose(): void;
@@ -116,33 +117,41 @@ export function createChipParticleSystem(initialCapacity = 280): ChipParticleSys
   const tmpColor = new THREE.Color();
   const oxideColor = new THREE.Color('#c26d27');
 
-  const spawnChip = (params: ChipVisualParams, tip: THREE.Vector3, side: 'rear' | 'front') => {
+  const spawnChip = (
+    params: ChipVisualParams,
+    tip: THREE.Vector3,
+    side: 'rear' | 'front',
+    machineKind: 'lathe' | 'mill-3-axis' | 'mill-5-axis' = 'lathe',
+  ) => {
     const slot = pool[cursor];
     cursor = (cursor + 1) % capacity;
-
-    const rollRad = getCuttingPlaneGroupRotationX(side);
-    const cosR = Math.cos(rollRad);
-    const sinR = Math.sin(rollRad);
 
     slot.active = true;
     slot.isShort = params.shape === 'short-arc';
     slot.pos.set(
-      tip.x + (Math.random() - 0.5) * 1.4,
-      tip.y + (Math.random() - 0.5) * 1.2,
-      tip.z + (Math.random() - 0.5) * 1.4,
+      tip.x + (Math.random() - 0.5) * (machineKind === 'lathe' ? 1.4 : 4.0),
+      tip.y + (Math.random() - 0.5) * 1.4,
+      tip.z + (Math.random() - 0.5) * (machineKind === 'lathe' ? 1.4 : 4.0),
     );
 
-    // Local ejection tangential to workpiece/chipbreaker (+X away from chuck, +Y radial outward, +Z across rake face)
     const speed = params.initialSpeedMmS * (0.7 + Math.random() * 0.55);
-    const vx = (0.32 + Math.random() * 0.45) * speed;
-    const vyLocal = (0.12 + Math.random() * 0.36) * speed;
-    const vzLocal = (0.32 + Math.random() * 0.48) * speed;
-
-    slot.vel.set(
-      vx,
-      vyLocal * cosR - vzLocal * sinR,
-      vyLocal * sinR + vzLocal * cosR,
-    );
+    if (machineKind !== 'lathe') {
+      const ang = Math.random() * Math.PI * 2;
+      const radial = (0.45 + Math.random() * 0.55) * speed;
+      slot.vel.set(Math.cos(ang) * radial, (0.35 + Math.random() * 0.45) * speed, Math.sin(ang) * radial);
+    } else {
+      const rollRad = getCuttingPlaneGroupRotationX(side);
+      const cosR = Math.cos(rollRad);
+      const sinR = Math.sin(rollRad);
+      const vx = (0.32 + Math.random() * 0.45) * speed;
+      const vyLocal = (0.12 + Math.random() * 0.36) * speed;
+      const vzLocal = (0.32 + Math.random() * 0.48) * speed;
+      slot.vel.set(
+        vx,
+        vyLocal * cosR - vzLocal * sinR,
+        vyLocal * sinR + vzLocal * cosR,
+      );
+    }
 
     slot.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
     slot.angVel.set(
@@ -177,7 +186,7 @@ export function createChipParticleSystem(initialCapacity = 280): ChipParticleSys
       curlMesh.count = 0;
       shortMesh.count = 0;
     },
-    update(dt, params, tipWorld, turretSide, trayY, visible) {
+    update(dt, params, tipWorld, turretSide, trayY, visible, machineKind = 'lathe') {
       group.visible = visible;
       if (!visible) return;
 
@@ -187,7 +196,7 @@ export function createChipParticleSystem(initialCapacity = 280): ChipParticleSys
         let emitted = 0;
         while (emitAccumulator >= 1 && emitted < maxPerFrame) {
           emitAccumulator -= 1;
-          spawnChip(params, tipWorld, turretSide);
+          spawnChip(params, tipWorld, turretSide, machineKind);
           emitted++;
         }
         if (emitAccumulator > 4) emitAccumulator = 0;

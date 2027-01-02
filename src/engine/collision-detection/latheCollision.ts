@@ -7,7 +7,9 @@ export type CollisionKind =
   | 'SPINDLE_OFF_CUT'
   | 'CHUCK_COLLISION'
   | 'NON_CUTTING_BODY'
-  | 'AXIS_LIMIT_EXCEEDED';
+  | 'AXIS_LIMIT_EXCEEDED'
+  | 'VISE_COLLISION'
+  | 'TABLE_COLLISION';
 
 export interface CollisionEvent {
   readonly id: string;
@@ -16,7 +18,7 @@ export interface CollisionEvent {
   readonly timeSec: number;
   readonly kind: CollisionKind;
   readonly severity: 'critical' | 'warning';
-  readonly positionWcs: { readonly x: number; readonly z: number };
+  readonly positionWcs: { readonly x: number; readonly y?: number; readonly z: number };
   readonly message: string;
 }
 

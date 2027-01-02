@@ -123,3 +123,5 @@ export interface CncIrProgram {
     readonly station: number;
   }[];
 }
+
+export * from './millIr';
